@@ -64,6 +64,20 @@ video,canvas.pv,img.pv{max-width:100%;border-radius:6px;background:#000}
 #cw:fullscreen{background:#0d1620}#cw:fullscreen #c3d{height:100vh!important;border-radius:0!important}#cw:-webkit-full-screen #c3d{height:100vh!important;border-radius:0!important}
 .b.g.act{background:var(--ink);color:#fff;border-color:var(--ink)}
 #auth{margin-left:auto;display:flex;gap:8px;align-items:center}
+#docm{position:fixed;inset:0;background:#0b121bcc;z-index:2000;overflow:auto;padding:16px}
+.dbar{max-width:800px;margin:0 auto 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--card);border-radius:8px;padding:8px 12px;position:sticky;top:0;z-index:1}
+.dbar .note{margin:0;flex-basis:100%}
+#docv{background:#fff;color:#111;max-width:800px;margin:0 auto;padding:36px 40px;font:13px/1.5 Georgia,"Times New Roman",serif;border-radius:4px}
+#docv .dh{display:flex;justify-content:space-between;gap:16px;border-bottom:2px solid #111;padding-bottom:10px;margin-bottom:12px}
+#docv h3{font-size:18px;text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px}
+#docv h4{font-size:12px;text-transform:uppercase;letter-spacing:.6px;margin:14px 0 4px;border-bottom:1px solid #999;break-after:avoid}
+#docv table.kv th{width:34%;font-weight:600;color:#333;font-size:12px;border-bottom:1px solid #e3e3e3;padding:3px 6px 3px 0}
+#docv table.kv td{border-bottom:1px solid #e3e3e3;padding:3px 0}
+#docv ol{padding-left:18px}#docv li{margin-bottom:4px}
+#docv .sg{display:flex;gap:40px;margin-top:44px}#docv .sg div{flex:1;border-top:1px solid #111;padding-top:4px;font-size:12px}
+#docv .badge{display:inline-block;padding:3px 12px;border:2px solid currentColor;border-radius:4px;font:700 14px system-ui,sans-serif;letter-spacing:.5px}
+#docv .foot{margin-top:14px;font-size:11px;color:#444}
+@media print{body>header,body>main{display:none!important}#docm{position:static!important;background:none!important;padding:0!important;overflow:visible!important}.dbar{display:none!important}#docv{margin:0!important;max-width:none!important;padding:0!important;border-radius:0!important}}
 </style></head><body>
 <header><b>FleetDesk</b>
 <nav id="nav"><button data-t="fleet" class="on">Fleet</button><button data-t="clients">Clients</button><button data-t="pay">Rentals &amp; payments</button><button data-t="log">Alerts</button></nav><div id="auth"><span id="sync" class="pill off">Local only</span>
@@ -77,6 +91,7 @@ video,canvas.pv,img.pv{max-width:100%;border-radius:6px;background:#000}
   <table><thead><tr><th>Car</th><th>Status</th><th>Speed</th><th>Limit</th></tr></thead><tbody id="cars"></tbody></table></div>
  <div class="card"><h2 id="ct">Select a car</h2>
   <div class="row"><input id="plin" maxlength="14" placeholder="Plate number" aria-label="Plate number" style="width:150px;text-transform:uppercase"><button class="b g" id="bpl">Set plate</button><span class="note" style="margin:0">shown on the 3D car, map and lists</span></div>
+  <div class="row"><span id="insp" class="pill off">No active cover</span><span class="note" id="inst" style="margin:0"></span></div>
   <div class="gauges"><div><b id="gs">0</b><span>km/h</span></div><div><b id="gst">0°</b><span>steering</span></div><div><b id="gb">0%</b><span>brake</span></div><div><b id="gl">–</b><span>limit</span></div></div>
   <div class="row"><button class="b g act" id="bmc">Car view</button><button class="b g" id="bms">Street view</button><button class="b g" id="bdr">Driver's seat</button><button class="b g" id="bgh">See-through body</button><button class="b g" id="bscr">Screen: Media</button><button class="b g" id="bfs">⛶ Fullscreen</button><span class="note" id="hud" style="margin:0"></span></div>
   <div id="cw" style="position:relative"><canvas id="c3d" style="width:100%;height:340px;border-radius:8px;background:linear-gradient(#27394b,#101a24);touch-action:none;cursor:grab;display:block" aria-label="3D model of the selected car showing lights, brakes and tires"></canvas><div id="tags" style="position:absolute;inset:0;pointer-events:none;overflow:hidden"></div><div id="cap"></div><div id="pv"></div></div>
@@ -101,6 +116,7 @@ video,canvas.pv,img.pv{max-width:100%;border-radius:6px;background:#000}
   <label for="cn">Full name</label><input id="cn" style="width:100%">
   <label for="ci">ID / passport number</label><input id="ci" style="width:100%">
   <label for="cph">Phone</label><input id="cph" style="width:100%">
+  <label for="cdl">Driving licence number (printed on the contract)</label><input id="cdl" style="width:100%">
   <label for="idf">1. Scan ID or passport (photo)</label><input type="file" id="idf" accept="image/*">
   <div class="row"><img class="pv" id="idp" alt="" hidden width="220"></div>
   <pre id="ocr" class="note" style="white-space:pre-wrap"></pre>
@@ -117,14 +133,31 @@ video,canvas.pv,img.pv{max-width:100%;border-radius:6px;background:#000}
  <div class="card"><h2>New rental</h2>
   <label for="rc">Client</label><select id="rc" style="width:100%"></select>
   <label for="rcar">Car</label><select id="rcar" style="width:100%"></select>
+  <label for="rs">Pick-up date and time</label><input id="rs" type="datetime-local" style="width:100%">
   <label for="rd">Days</label><input id="rd" type="number" min="1" value="3" style="width:100%">
-  <div class="row"><button class="b" id="brent">Create rental</button></div></div>
- <div class="card"><h2>Payments</h2><table><thead><tr><th>Client</th><th>Car</th><th>Total</th><th></th></tr></thead><tbody id="plist"></tbody></table>
+  <div class="row"><button class="b" id="brent">Create rental</button></div>
+  <p class="note">Each rental gets a contract and an insurance certificate in the client's name, valid only from pick-up until the end of the rental (or until the car is returned).</p></div>
+ <div class="card"><h2>Agency &amp; insurance details</h2>
+  <p class="note" style="margin-top:0">Printed on every contract and certificate. Saved in this browser.</p>
+  <label for="ag_name">Agency name</label><input id="ag_name" style="width:100%">
+  <label for="ag_addr">Address</label><input id="ag_addr" style="width:100%">
+  <label for="ag_phone">Phone</label><input id="ag_phone" style="width:100%">
+  <label for="ag_insurer">Insurance company</label><input id="ag_insurer" style="width:100%">
+  <label for="ag_pol">Fleet policy number</label><input id="ag_pol" style="width:100%">
+  <label for="ag_cov">Coverage (as written in your policy)</label><input id="ag_cov" style="width:100%">
+  <div class="row"><div><label for="ag_excess">Excess (MAD)</label><input id="ag_excess" type="number" min="0" style="width:110px"></div><div><label for="ag_dep">Deposit (MAD)</label><input id="ag_dep" type="number" min="0" style="width:110px"></div><div><label for="ag_km">Km / day</label><input id="ag_km" type="number" min="0" style="width:90px"></div></div></div>
+</div>
+<div class="card" style="margin-top:16px"><h2>Rentals, payments &amp; documents</h2><div style="overflow-x:auto"><table><thead><tr><th>Client</th><th>Car</th><th>Period</th><th>Total</th><th>Payment</th><th>Documents &amp; insurance</th></tr></thead><tbody id="plist"></tbody></table></div>
   <p class="note" id="tot"></p></div>
-</div></section>
+</section>
 
 <section class="tab" id="log"><div class="card"><h2>Alerts</h2><ul id="alerts"></ul></div></section>
 </main>
+<div id="docm" hidden role="dialog" aria-modal="true" aria-label="Document preview"><div class="dbar">
+ <label for="dl" style="margin:0">Language</label><select id="dl"><option value="en">English</option><option value="fr">Français</option></select>
+ <button class="b" id="dprint">Print / Save as PDF</button><button class="b g" id="dclose">Close</button>
+ <p class="note">Have the contract wording reviewed by a Moroccan lawyer, and confirm with your insurer that your fleet policy allows per-rental certificates like this one.</p></div>
+ <div id="docv"></div></div>
 <script>
 const $=id=>document.getElementById(id);
 const store={get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}syncOut(k,v)}};
@@ -153,6 +186,7 @@ function render(){
  cars.forEach((c,i)=>{mk[i].setLatLng([c.lat,c.lng]);const k=c.stolen+""+c.on+c.stopping+(i==sel)+Math.round(c.h*57.3/15)+c.plate;if(c._k!=k){c._k=k;mk[i].setIcon(ico(c,i))}});
  const c=cars[sel];$("ct").textContent=c.name+" · "+c.plate;$("gs").textContent=Math.round(c.speed);$("gst").textContent=Math.round(c.steer)+"°";$("gb").textContent=Math.round(c.brake)+"%";$("gl").textContent=c.limit;
  trail.setLatLngs(c.trail);
+ const ir=insFor(c);$("insp").className="pill "+(ir?"ok":"off");$("insp").textContent=ir?"Insured — cover active":"No active cover";$("inst").textContent=ir?ir.client+" · until "+fmt(ir.end,"en"):"Cover exists only during a rental period";
  const bl=c.on&&(c.brake>5||c.stopping||c.hold>0);$("bl3").className="pill "+(bl?"bad":"off");$("bl3").textContent=bl?"Brake lights ON":"Brake lights off";
  const sg=(c.on||c.man!="auto")?c.sig:"";$("sg3").className="pill "+(sg?"warn":"off");$("sg3").textContent=sg=="H"?"Hazard lights":sg=="L"?"Left signal":sg=="R"?"Right signal":"Signals off";renderDiag();
 }
@@ -738,19 +772,107 @@ $("bsave").onclick=async()=>{if(!$("cn").value||!$("ci").value){alert("Name and 
  if(user){try{if(idFile){const r=storage.ref("fleet/clients/"+cid+"/id");await r.put(idFile);idUrl=await r.getDownloadURL()}
   if(!$("selfie").hidden){const b=await new Promise(r=>$("selfie").toBlob(r,"image/jpeg",.85));const r2=storage.ref("fleet/clients/"+cid+"/selfie.jpg");await r2.put(b);selfieUrl=await r2.getDownloadURL()}}
   catch(e){setSync("Upload blocked: "+e.code,"bad")}}
- clients.push({_id:cid,name:$("cn").value,id:$("ci").value,phone:$("cph").value,face:faceOK,desc:faceDesc,idUrl,selfieUrl,date:new Date().toISOString()});store.set("clients",clients);
- ["cn","ci","cph"].forEach(k=>$(k).value="");faceOK=false;faceDesc=null;idFile=null;$("mres").className="pill off";$("mres").textContent="Not checked";renderClients()};
+ clients.push({_id:cid,name:$("cn").value,id:$("ci").value,phone:$("cph").value,lic:$("cdl").value,face:faceOK,desc:faceDesc,idUrl,selfieUrl,date:new Date().toISOString()});store.set("clients",clients);
+ ["cn","ci","cph","cdl"].forEach(k=>$(k).value="");faceOK=false;faceDesc=null;idFile=null;$("mres").className="pill off";$("mres").textContent="Not checked";renderClients()};
 function renderClients(){$("clist").innerHTML=clients.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.id)}</td><td>${c.face?'<span class="pill ok">Verified</span>':'<span class="pill off">Unverified</span>'}${c.idUrl?` <a href="${esc(c.idUrl)}" target="_blank" rel="noopener">ID scan</a>`:""}</td></tr>`).join("")||'<tr><td colspan="3">No clients yet. Add one on the left.</td></tr>';
  $("rc").innerHTML=clients.map((c,i)=>`<option value="${i}">${esc(c.name)}</option>`).join("");
  $("rcar").innerHTML=cars.map((c,i)=>`<option value="${i}">${c.name} (${c.rate} MAD/day)</option>`).join("")}
 function esc(s){return String(s).replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]))}
 
-// Rentals & payments
-$("brent").onclick=()=>{const ci=+$("rc").value,car=+$("rcar").value,d=+$("rd").value;if(!clients[ci]||!(d>0)){alert("Add a client first");return}
- rentals.push({client:clients[ci].name,car:cars[car].plate,total:d*cars[car].rate,paid:false});store.set("rentals",rentals);cars[car].rented=true;renderPay()};
+// Rentals, contracts & insurance certificates
+const AGK=["name","addr","phone","insurer","pol","cov","excess","dep","km"];
+let ag=Object.assign({name:"",addr:"",phone:"",insurer:"",pol:"",cov:"Third-party liability",excess:"3000",dep:"2000",km:"300"},store.get("agency",{}));
+AGK.forEach(k=>{const e=$("ag_"+k);e.value=ag[k];e.oninput=()=>{ag[k]=e.value;store.set("agency",ag)}});
+const pad2=n=>String(n).padStart(2,"0");
+const localISO=d=>d.getFullYear()+"-"+pad2(d.getMonth()+1)+"-"+pad2(d.getDate())+"T"+pad2(d.getHours())+":"+pad2(d.getMinutes());
+const fmt=(x,L)=>new Date(x).toLocaleString(L=="fr"?"fr-FR":"en-GB",{dateStyle:"medium",timeStyle:"short"});
+$("rs").value=localISO(new Date());
+const sameCar=(r,c)=>r.carId?r.carId==c.id:r.car==c.plate;
+// Cover is valid only between start and end (end moves earlier if the car is returned early)
+function cover(r,n=new Date()){if(!r.start)return null;const a=new Date(r.start),e=new Date(r.end);
+ if(r.returned&&e<=a)return["cancel","off"];if(n<a)return["soon","warn"];if(n>=e)return[r.returned?"ended":"expired","off"];return["valid","ok"]}
+const insFor=c=>rentals.find(r=>r.start&&sameCar(r,c)&&cover(r)[0]=="valid");
+const UI={valid:"Cover valid",soon:"Cover not started",expired:"Cover expired",ended:"Returned",cancel:"Cancelled"};
+function nextNo(d){const y=d.getFullYear(),n=rentals.filter(r=>(r.no||"").startsWith("RC-"+y+"-")).length+1;return"RC-"+y+"-"+String(n).padStart(4,"0")}
+$("brent").onclick=()=>{const cl=clients[+$("rc").value],c=cars[+$("rcar").value],d=+$("rd").value,st=new Date($("rs").value);
+ if(!cl||!c||!(d>0)){alert("Add a client first");return}
+ if(isNaN(st)){alert("Choose the pick-up date and time");return}
+ const en=new Date(st.getTime()+d*864e5);
+ const clash=rentals.find(r=>r.start&&!r.returned&&sameCar(r,c)&&new Date(r.start)<en&&new Date(r.end)>st);
+ if(clash){alert(c.name+" ("+c.plate+") is already rented to "+clash.client+" from "+fmt(clash.start,"en")+" to "+fmt(clash.end,"en")+".");return}
+ const no=nextNo(st);
+ rentals.push({client:cl.name,car:c.plate,total:d*c.rate,paid:false,carId:c.id,carName:c.name,rate:c.rate,days:d,start:st.toISOString(),end:en.toISOString(),
+  no,cno:"CI-"+no.slice(3),created:new Date().toISOString(),returned:false,cl:{name:cl.name,id:cl.id,lic:cl.lic||"",phone:cl.phone||""},ag:Object.assign({},ag)});
+ store.set("rentals",rentals);c.rented=true;alertLog("Rental "+no+": "+c.plate+" to "+cl.name+" — insurance valid "+fmt(st,"en")+" to "+fmt(en,"en"));renderPay();$("rs").value=localISO(new Date())};
 window.pay=i=>{rentals[i].paid=true;store.set("rentals",rentals);renderPay()};
-function renderPay(){$("plist").innerHTML=rentals.map((r,i)=>`<tr><td>${esc(r.client)}</td><td>${r.car}</td><td>${r.total} MAD</td><td>${r.paid?'<span class="pill ok">Paid</span>':`<button class="b g" onclick="pay(${i})">Mark paid</button>`}</td></tr>`).join("")||'<tr><td colspan="4">No rentals yet.</td></tr>';
+window.ret=i=>{const r=rentals[i];if(!confirm("End this rental now? The insurance cover for "+r.client+" stops immediately."))return;
+ const n=new Date(),a=new Date(r.start);r.end=(n<a?a:n).toISOString();r.returned=true;store.set("rentals",rentals);
+ const c=cars.find(x=>sameCar(r,x));if(c)c.rented=false;alertLog("Rental "+r.no+" ended — cover for "+r.car+" stopped");renderPay();render()};
+function renderPay(){$("plist").innerHTML=rentals.map((r,i)=>{const cv=cover(r);
+  const dc=r.start?`<div class="row" style="margin:0"><button class="b g" onclick="doc(${i},'contract')">Contract</button><button class="b g" onclick="doc(${i},'insurance')">Insurance</button>${r.returned||cv[0]=="expired"?"":`<button class="b g" onclick="ret(${i})">End rental</button>`}</div><span class="pill ${cv[1]}">${UI[cv[0]]}</span>`:'<span class="note">Created before documents existed</span>';
+  return`<tr><td>${esc(r.client)}</td><td>${esc(r.car)}${r.carName?"<br><small>"+esc(r.carName)+"</small>":""}</td><td>${r.start?"<small>"+fmt(r.start,"en")+"<br>→ "+fmt(r.end,"en")+"</small>":"—"}</td><td>${r.total} MAD</td><td>${r.paid?'<span class="pill ok">Paid</span>':`<button class="b g" onclick="pay(${i})">Mark paid</button>`}</td><td>${dc}</td></tr>`}).join("")||'<tr><td colspan="6">No rentals yet.</td></tr>';
  const p=rentals.filter(r=>r.paid).reduce((s,r)=>s+r.total,0),u=rentals.filter(r=>!r.paid).reduce((s,r)=>s+r.total,0);$("tot").textContent="Collected: "+p+" MAD · Outstanding: "+u+" MAD"}
+setInterval(()=>{if($("pay").classList.contains("on"))renderPay()},30000);
+
+// Document texts
+const DT={
+en:{ct:"Car rental contract",ci:"Car rental insurance certificate",no:"Contract no.",cno:"Certificate no.",lessor:"Lessor (agency)",renter:"Renter",name:"Full name",idn:"ID / passport no.",lic:"Driving licence no.",ph:"Phone",veh:"Vehicle",model:"Model",plate:"Plate number",per:"Rental period",cper:"Period of cover",from:"From",to:"Until",dur:"Duration",d:"day(s)",price:"Price",rate:"Daily rate",total:"Total",dep:"Deposit",paid:"Paid",pend:"Payment pending",terms:"Terms and conditions",sig1:"The renter — read and approved",sig2:"For the agency",issued:"Issued on",insurer:"Insurer",pol:"Fleet policy no.",cov:"Coverage",exc:"Excess per claim",insured:"Insured driver",stat:"Cover status",asof:"as of",cond:"Conditions of cover",
+ st:{valid:"VALID",soon:"NOT YET VALID",expired:"EXPIRED",ended:"ENDED — CAR RETURNED",cancel:"CANCELLED"},
+ cl:(a,r)=>[`The renter declares holding a valid driving licence and is the only authorised driver. Any other driver must be approved in writing by the agency.`,
+  `The vehicle is delivered in good working order and must be returned to the agency, in the same condition and with the same fuel level, at the end of the rental period. A late return is charged at the daily rate for each started day.`,
+  `Mileage allowance: ${a.km} km per day. Extra kilometres are charged as agreed with the agency.`,
+  `Insurance: the vehicle is covered by insurance certificate no. ${r.cno}, issued in the renter's name and valid only from the start to the end of the rental period above. Cover ends automatically at the end date and time, or earlier if the vehicle is returned. The renter is liable up to an excess of ${a.excess} MAD per claim.`,
+  `There is no cover, and the renter is fully liable, if the vehicle is driven by an unauthorised person, under the influence of alcohol or drugs, in races or off-road, for any criminal purpose, or outside Morocco without the agency's written consent.`,
+  `In case of accident, theft or breakdown the renter must inform the agency and the police immediately, must not admit liability, and must complete an accident report.`,
+  `The vehicle is fitted with GPS tracking and speed monitoring. The renter consents to the processing of location data during the rental period for safety and theft recovery.`,
+  `Traffic fines, motorway tolls and parking charges incurred during the rental period are paid by the renter.`,
+  `A deposit of ${a.dep} MAD is held and refunded after inspection of the vehicle, minus any amounts due.`,
+  `Subletting or lending the vehicle is forbidden. This contract is governed by Moroccan law; the competent courts of the agency's jurisdiction apply.`],
+ il:(a,r)=>[`This certificate is issued in the name of the insured driver only and covers only the vehicle identified above, during the period of cover shown.`,
+  `Cover starts at the date and time shown and ends automatically at the end date and time, or earlier if the vehicle is returned to the agency. There is no cover before the start or after the end.`,
+  `Not covered: any other driver, driving under the influence of alcohol or drugs, races or off-road use, criminal use, use outside Morocco without written consent, or false statements by the insured.`,
+  `Excess: the insured pays the first ${a.excess} MAD of each claim.`,
+  `In case of accident or theft, inform the agency and the police immediately and do not admit liability.`],
+ foot:(a,d)=>`Issued on ${d} by ${a.name||"the agency"} under fleet policy ${a.pol||"—"} (${a.insurer||"insurer"}).`},
+fr:{ct:"Contrat de location de voiture",ci:"Attestation d'assurance — location de voiture",no:"Contrat n°",cno:"Attestation n°",lessor:"Loueur (agence)",renter:"Locataire",name:"Nom complet",idn:"N° CIN / passeport",lic:"N° permis de conduire",ph:"Téléphone",veh:"Véhicule",model:"Modèle",plate:"Immatriculation",per:"Période de location",cper:"Période de garantie",from:"Du",to:"Au",dur:"Durée",d:"jour(s)",price:"Tarif",rate:"Prix par jour",total:"Total",dep:"Caution",paid:"Payé",pend:"Paiement en attente",terms:"Conditions générales",sig1:"Le locataire — lu et approuvé",sig2:"Pour l'agence",issued:"Établi le",insurer:"Assureur",pol:"Police flotte n°",cov:"Garanties",exc:"Franchise par sinistre",insured:"Conducteur assuré",stat:"Statut de la garantie",asof:"au",cond:"Conditions de la garantie",
+ st:{valid:"VALIDE",soon:"PAS ENCORE VALIDE",expired:"EXPIRÉE",ended:"TERMINÉE — VÉHICULE RESTITUÉ",cancel:"ANNULÉE"},
+ cl:(a,r)=>[`Le locataire déclare être titulaire d'un permis de conduire valide et être le seul conducteur autorisé. Tout autre conducteur doit être agréé par écrit par l'agence.`,
+  `Le véhicule est remis en bon état de marche et doit être restitué à l'agence, dans le même état et avec le même niveau de carburant, à la fin de la période de location. Tout retard est facturé au prix journalier pour chaque jour entamé.`,
+  `Kilométrage inclus : ${a.km} km par jour. Les kilomètres supplémentaires sont facturés selon l'accord avec l'agence.`,
+  `Assurance : le véhicule est couvert par l'attestation d'assurance n° ${r.cno}, établie au nom du locataire et valable uniquement du début à la fin de la période de location ci-dessus. La garantie prend fin automatiquement à la date et l'heure de fin, ou plus tôt si le véhicule est restitué. Le locataire reste redevable d'une franchise de ${a.excess} MAD par sinistre.`,
+  `Il n'y a aucune garantie, et le locataire est entièrement responsable, si le véhicule est conduit par une personne non autorisée, sous l'emprise de l'alcool ou de stupéfiants, en compétition ou hors route, à des fins criminelles, ou hors du Maroc sans l'accord écrit de l'agence.`,
+  `En cas d'accident, de vol ou de panne, le locataire doit prévenir immédiatement l'agence et la police, ne pas reconnaître sa responsabilité et remplir un constat.`,
+  `Le véhicule est équipé d'un suivi GPS et d'un contrôle de vitesse. Le locataire consent au traitement des données de localisation pendant la location, pour la sécurité et la récupération en cas de vol.`,
+  `Les amendes, péages d'autoroute et frais de stationnement survenus pendant la location sont à la charge du locataire.`,
+  `Une caution de ${a.dep} MAD est retenue et restituée après vérification du véhicule, déduction faite des sommes dues.`,
+  `La sous-location et le prêt du véhicule sont interdits. Le présent contrat est soumis au droit marocain ; les tribunaux compétents du ressort de l'agence sont seuls compétents.`],
+ il:(a,r)=>[`Cette attestation est établie au nom du seul conducteur assuré et ne couvre que le véhicule identifié ci-dessus, pendant la période de garantie indiquée.`,
+  `La garantie débute à la date et l'heure indiquées et prend fin automatiquement à la date et l'heure de fin, ou plus tôt si le véhicule est restitué à l'agence. Il n'y a aucune garantie avant le début ni après la fin.`,
+  `Non couverts : tout autre conducteur, la conduite sous l'emprise de l'alcool ou de stupéfiants, les compétitions ou l'usage hors route, l'usage criminel, l'usage hors du Maroc sans accord écrit, ou les fausses déclarations de l'assuré.`,
+  `Franchise : l'assuré supporte les premiers ${a.excess} MAD de chaque sinistre.`,
+  `En cas d'accident ou de vol, prévenir immédiatement l'agence et la police et ne pas reconnaître sa responsabilité.`],
+ foot:(a,d)=>`Établi le ${d} par ${a.name||"l'agence"} au titre de la police flotte n° ${a.pol||"—"} (${a.insurer||"assureur"}).`}};
+function docHTML(r,type,L){const t=DT[L],a=r.ag||ag,e=esc,c=r.cl||{name:r.client,id:"",lic:"",phone:""},cv=cover(r),
+ kv=rows=>`<table class="kv">${rows.map(x=>`<tr><th>${x[0]}</th><td>${e(x[1]===undefined||x[1]===""?"—":x[1])}</td></tr>`).join("")}</table>`,
+ issued=fmt(r.created||r.start,L),
+ head=(title,n)=>`<div class="dh"><div><b style="font-size:15px">${e(a.name||"Agency name")}</b><br>${e(a.addr)}<br>${e(a.phone)}</div><div style="text-align:right"><h3>${title}</h3>${n}<br>${t.issued} ${issued}</div></div>`,
+ veh=`<h4>${t.veh}</h4>`+kv([[t.model,r.carName],[t.plate,r.car]]),
+ per=h=>`<h4>${h}</h4>`+kv([[t.from,fmt(r.start,L)],[t.to,fmt(r.end,L)]].concat(r.returned?[]:[[t.dur,r.days+" "+t.d]])),
+ person=h=>`<h4>${h}</h4>`+kv([[t.name,c.name],[t.idn,c.id],[t.lic,c.lic],[t.ph,c.phone]]);
+ if(type=="insurance")return head(t.ci,t.cno+" <b>"+e(r.cno)+"</b>")+person(t.insured)+
+  `<h4>${t.insurer}</h4>`+kv([[t.insurer,a.insurer],[t.pol,a.pol],[t.cov,a.cov],[t.exc,a.excess+" MAD"]])+veh+per(t.cper)+
+  `<h4>${t.stat}</h4><span class="badge ${cv[1]}">${t.st[cv[0]]}</span> <small>${t.asof} ${fmt(new Date(),L)}</small>`+
+  `<h4>${t.cond}</h4><ol>${t.il(a,r).map(x=>`<li>${e(x)}</li>`).join("")}</ol><p class="foot">${e(t.foot(a,issued))}</p>`;
+ return head(t.ct,t.no+" <b>"+e(r.no)+"</b>")+`<h4>${t.lessor}</h4>`+kv([[t.name,a.name],["",a.addr],[t.ph,a.phone]])+person(t.renter)+veh+per(t.per)+
+  `<h4>${t.price}</h4>`+kv([[t.rate,r.rate+" MAD"],[t.total,r.total+" MAD ("+(r.paid?t.paid:t.pend)+")"],[t.dep,a.dep+" MAD"]])+
+  `<h4>${t.terms}</h4><ol>${t.cl(a,r).map(x=>`<li>${e(x)}</li>`).join("")}</ol>`+
+  `<div class="sg"><div>${t.sig1}<br>${e(c.name)}</div><div>${t.sig2}</div></div>`}
+let curDoc=null;
+const drawDoc=()=>{const r=rentals[curDoc.i];$("docv").innerHTML=docHTML(r,curDoc.type,$("dl").value)};
+window.doc=(i,type)=>{curDoc={i,type};$("docm").hidden=false;$("docm").scrollTop=0;drawDoc()};
+$("dl").onchange=drawDoc;$("dclose").onclick=()=>{$("docm").hidden=true};
+$("dprint").onclick=()=>{drawDoc();const r=rentals[curDoc.i],t=document.title;document.title=(curDoc.type=="insurance"?r.cno:r.no)+" — "+r.client;window.print();document.title=t};
+document.addEventListener("keydown",e=>{if(e.key=="Escape")$("docm").hidden=true});
 
 // Firebase sync (same project as the visa platform)
 firebase.initializeApp({apiKey:"AIzaSyDnp4fC2_cEw04ydtWOwYgVzRUsqScufFs",authDomain:"cars-website-558c0.firebaseapp.com",projectId:"cars-website-558c0",storageBucket:"cars-website-558c0.firebasestorage.app",messagingSenderId:"142475379783",appId:"1:142475379783:web:2849d07fb6eb8da4715d62"});
