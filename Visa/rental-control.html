@@ -10,6 +10,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-storage-compat.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.0/dist/tesseract.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <style>
 :root{--bg:#EEF1F4;--ink:#12202E;--mut:#5C6B7A;--card:#fff;--line:#D5DCE3;--acc:#0E6BA8;--bad:#C62F2A;--ok:#1B7F55;--warn:#B7791F}
 *{box-sizing:border-box;margin:0}
@@ -65,19 +66,42 @@ video,canvas.pv,img.pv{max-width:100%;border-radius:6px;background:#000}
 .b.g.act{background:var(--ink);color:#fff;border-color:var(--ink)}
 #auth{margin-left:auto;display:flex;gap:8px;align-items:center}
 #docm{position:fixed;inset:0;background:#0b121bcc;z-index:2000;overflow:auto;padding:16px}
-.dbar{max-width:800px;margin:0 auto 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--card);border-radius:8px;padding:8px 12px;position:sticky;top:0;z-index:1}
+.dbar{max-width:210mm;margin:0 auto 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--card);border-radius:8px;padding:8px 12px;position:sticky;top:0;z-index:5}
 .dbar .note{margin:0;flex-basis:100%}
-#docv{background:#fff;color:#111;max-width:800px;margin:0 auto;padding:36px 40px;font:13px/1.5 Georgia,"Times New Roman",serif;border-radius:4px}
-#docv .dh{display:flex;justify-content:space-between;gap:16px;border-bottom:2px solid #111;padding-bottom:10px;margin-bottom:12px}
-#docv h3{font-size:18px;text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px}
-#docv h4{font-size:12px;text-transform:uppercase;letter-spacing:.6px;margin:14px 0 4px;border-bottom:1px solid #999;break-after:avoid}
-#docv table.kv th{width:34%;font-weight:600;color:#333;font-size:12px;border-bottom:1px solid #e3e3e3;padding:3px 6px 3px 0}
-#docv table.kv td{border-bottom:1px solid #e3e3e3;padding:3px 0}
-#docv ol{padding-left:18px}#docv li{margin-bottom:4px}
-#docv .sg{display:flex;gap:40px;margin-top:44px}#docv .sg div{flex:1;border-top:1px solid #111;padding-top:4px;font-size:12px}
-#docv .badge{display:inline-block;padding:3px 12px;border:2px solid currentColor;border-radius:4px;font:700 14px system-ui,sans-serif;letter-spacing:.5px}
-#docv .foot{margin-top:14px;font-size:11px;color:#444}
-@media print{body>header,body>main{display:none!important}#docm{position:static!important;background:none!important;padding:0!important;overflow:visible!important}.dbar{display:none!important}#docv{margin:0!important;max-width:none!important;padding:0!important;border-radius:0!important}}
+.paper{position:relative;overflow:hidden;width:210mm;max-width:100%;min-height:297mm;margin:0 auto 16px;padding:14mm 15mm;color:#111;font:12px/1.5 Georgia,"Times New Roman",serif;box-shadow:0 2px 14px #0007;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.pr{background:#F8D0CB}.py{background:#FFF0A0}.pw{background:#fff}
+.paper>*{position:relative;z-index:1}
+.paper>.bgl{position:absolute;z-index:0;pointer-events:none}
+.paper .dh{display:flex;justify-content:space-between;gap:16px;border-bottom:2px solid #111;padding-bottom:10px;margin-bottom:10px}
+.paper .lg{height:46px;max-width:150px;object-fit:contain}
+.paper h3{font-size:17px;text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px}
+.paper h4{font-size:11px;text-transform:uppercase;letter-spacing:.6px;margin:12px 0 4px;border-bottom:1px solid #777;break-after:avoid}
+.paper .cpl{display:block;width:max-content;margin:6px 0 0 auto;padding:2px 8px;border:1.5px solid #111;font:700 10px system-ui,sans-serif;letter-spacing:.6px;background:#ffffffaa}
+.paper .two{display:grid;grid-template-columns:1fr 1fr;gap:0 22px}
+@media(max-width:700px){.paper .two{grid-template-columns:1fr}.paper{padding:12px}}
+.paper table.kv th{width:42%;font-weight:600;color:#333;font-size:11px;border-bottom:1px solid #0002;padding:2px 6px 2px 0}
+.paper table.kv td{border-bottom:1px solid #0002;padding:2px 0;font-size:12px}
+.paper ol{padding-left:18px}.paper li{margin-bottom:3px}
+.paper .sg{display:flex;gap:40px;margin-top:14px}
+.paper .sb{flex:1;position:relative}
+.paper .si{height:64px;display:flex;align-items:flex-end;justify-content:center}
+.paper .si img{max-height:60px;max-width:100%;object-fit:contain}
+.paper .si img.stp{position:absolute;right:0;bottom:8px;width:84px;height:84px;max-height:none;opacity:.92}
+.paper .sl{border-top:1px solid #111;padding-top:4px;font-size:11px}
+.paper .badge{display:inline-block;padding:3px 12px;border:2px solid currentColor;border-radius:4px;font:700 14px system-ui,sans-serif;letter-spacing:.5px}
+.paper .foot{margin-top:10px;font-size:10px;color:#333}
+.logo-wm{left:50%;top:50%;width:60%;max-height:50%;object-fit:contain;transform:translate(-50%,-50%);opacity:.07}
+.ros{left:50%;top:46%;width:440px;height:440px;transform:translate(-50%,-50%);opacity:.14}
+.wmk{inset:0;width:100%;height:100%;opacity:.09}
+.paper.cert{display:flex;flex-direction:column}.paper.cert>.mc:last-child{margin-top:auto}
+.paper .mc{font:4.6px/6px Arial,sans-serif;letter-spacing:.3px;white-space:nowrap;overflow:hidden;color:#222;opacity:.8}
+.paper .gl{display:block;margin:6px 0 2px}
+.paper .secrow{display:flex;gap:14px;align-items:center;margin-top:12px;border:1px solid #0004;padding:8px;background:#ffffff8c}
+.paper .qr{width:112px;height:112px;background:#fff;padding:4px;flex:none;font:7px/1.2 monospace;word-break:break-all;overflow:hidden}
+.paper .qr img,.paper .qr canvas{display:block}
+.paper .tkb{flex:1;font-size:10px}
+.paper .tk{font:700 10px/1.35 "Courier New",monospace;letter-spacing:-.2px;margin:3px 0}
+@media print{@page{size:A4;margin:0}body>header,body>main{display:none!important}#docm{position:static!important;background:none!important;padding:0!important;overflow:visible!important}.dbar{display:none!important}.paper{margin:0!important;box-shadow:none!important;min-height:296mm;break-after:page;font-size:10.5px}.paper:last-child{break-after:auto}}
 </style></head><body>
 <header><b>FleetDesk</b>
 <nav id="nav"><button data-t="fleet" class="on">Fleet</button><button data-t="clients">Clients</button><button data-t="pay">Rentals &amp; payments</button><button data-t="log">Alerts</button></nav><div id="auth"><span id="sync" class="pill off">Local only</span>
@@ -136,27 +160,51 @@ video,canvas.pv,img.pv{max-width:100%;border-radius:6px;background:#000}
   <label for="rs">Pick-up date and time</label><input id="rs" type="datetime-local" style="width:100%">
   <label for="rd">Days</label><input id="rd" type="number" min="1" value="3" style="width:100%">
   <div class="row"><button class="b" id="brent">Create rental</button></div>
-  <p class="note">Each rental gets a contract and an insurance certificate in the client's name, valid only from pick-up until the end of the rental (or until the car is returned).</p></div>
+  <p class="note">Each rental gets a contract (3 coloured copies, signed on screen) and an insurance certificate in the client's name, valid only from pick-up until the end of the rental or the car's return.</p></div>
+ <div class="card"><h2>Verify a certificate</h2>
+  <p class="note" style="margin-top:0">Type or paste a certificate no. (CI-…), a contract no. (RC-…), the security token, or the full text read from the QR code.</p>
+  <div class="row"><input id="vq" style="flex:1" placeholder="CI-2026-0001, token, or QR text" aria-label="Certificate number, token or QR text"><button class="b" id="vgo">Verify</button></div>
+  <div id="vres"></div></div>
+</div>
+<div class="card" style="margin-top:16px"><h2>Rentals, payments &amp; documents</h2><div style="overflow-x:auto"><table><thead><tr><th>Client</th><th>Car</th><th>Period</th><th>Total</th><th>Payment</th><th>Documents &amp; insurance</th></tr></thead><tbody id="plist"></tbody></table></div>
+  <p class="note" id="tot"></p></div>
+<div class="grid" style="margin-top:16px">
  <div class="card"><h2>Agency &amp; insurance details</h2>
   <p class="note" style="margin-top:0">Printed on every contract and certificate. Saved in this browser.</p>
   <label for="ag_name">Agency name</label><input id="ag_name" style="width:100%">
   <label for="ag_addr">Address</label><input id="ag_addr" style="width:100%">
-  <label for="ag_phone">Phone</label><input id="ag_phone" style="width:100%">
+  <div class="row"><div style="flex:1"><label for="ag_city">City (on the stamp)</label><input id="ag_city" style="width:100%"></div><div style="flex:1"><label for="ag_phone">Phone</label><input id="ag_phone" style="width:100%"></div></div>
   <label for="ag_insurer">Insurance company</label><input id="ag_insurer" style="width:100%">
   <label for="ag_pol">Fleet policy number</label><input id="ag_pol" style="width:100%">
   <label for="ag_cov">Coverage (as written in your policy)</label><input id="ag_cov" style="width:100%">
-  <div class="row"><div><label for="ag_excess">Excess (MAD)</label><input id="ag_excess" type="number" min="0" style="width:110px"></div><div><label for="ag_dep">Deposit (MAD)</label><input id="ag_dep" type="number" min="0" style="width:110px"></div><div><label for="ag_km">Km / day</label><input id="ag_km" type="number" min="0" style="width:90px"></div></div></div>
+  <div class="row"><div><label for="ag_excess">Excess (MAD)</label><input id="ag_excess" type="number" min="0" style="width:100px"></div><div><label for="ag_dep">Deposit (MAD)</label><input id="ag_dep" type="number" min="0" style="width:100px"></div><div><label for="ag_km">Km / day</label><input id="ag_km" type="number" min="0" style="width:80px"></div><div><label for="ag_short">Short = up to (days)</label><input id="ag_short" type="number" min="1" style="width:90px"></div></div>
+  <p class="note">Insurance paper: <b style="color:var(--bad)">red</b> for short rentals (up to the number of days above), <b style="color:var(--warn)">yellow</b> for longer ones. Contract copies: <b style="color:var(--bad)">red</b> = admin, <b style="color:var(--warn)">yellow</b> = client, white = extra copy.</p></div>
+ <div class="card"><h2>Logo, signature &amp; stamp</h2>
+  <label for="lg_f">Company logo</label><div class="row"><input type="file" id="lg_f" accept="image/*"><button class="b g" id="lg_x">Remove</button></div>
+  <img id="lg_p" alt="Company logo" hidden style="max-height:64px;max-width:200px;background:#fff;border:1px solid var(--line);padding:4px;border-radius:6px">
+  <label for="bg_name">Agent name (printed under the signature)</label><input id="bg_name" style="width:100%">
+  <label>Agent signature — draw with mouse, finger or stylus</label>
+  <canvas id="sgc" width="600" height="200" style="width:100%;max-width:420px;height:140px;border:1px dashed #8896a4;border-radius:6px;background:#fafaf8;display:block" aria-label="Agent signature pad"></canvas>
+  <div class="row"><button class="b g" id="sg_c">Clear</button><button class="b" id="sg_s">Save signature</button><span id="sg_st" class="pill off">Not saved</span></div>
+  <label>Official stamp (cachet)</label>
+  <div class="row"><img id="st_p" alt="Stamp" hidden style="width:90px;height:90px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:6px"><button class="b g" id="st_a">Auto-generate</button><button class="b g" id="st_i">Import image</button><input type="file" id="st_f" accept="image/*" hidden><button class="b g" id="st_x">Remove</button></div>
+  <p class="note">Stored in this browser and, when you're signed in, synced to your account so every device prints the same documents.</p></div>
 </div>
-<div class="card" style="margin-top:16px"><h2>Rentals, payments &amp; documents</h2><div style="overflow-x:auto"><table><thead><tr><th>Client</th><th>Car</th><th>Period</th><th>Total</th><th>Payment</th><th>Documents &amp; insurance</th></tr></thead><tbody id="plist"></tbody></table></div>
-  <p class="note" id="tot"></p></div>
 </section>
 
 <section class="tab" id="log"><div class="card"><h2>Alerts</h2><ul id="alerts"></ul></div></section>
 </main>
 <div id="docm" hidden role="dialog" aria-modal="true" aria-label="Document preview"><div class="dbar">
  <label for="dl" style="margin:0">Language</label><select id="dl"><option value="en">English</option><option value="fr">Français</option></select>
- <button class="b" id="dprint">Print / Save as PDF</button><button class="b g" id="dclose">Close</button>
+ <span id="cpw" style="display:inline-flex;gap:6px;align-items:center"><label for="dc" style="margin:0">Copies</label><select id="dc"><option value="all">All 3 copies</option><option value="admin">Admin copy (red)</option><option value="client">Client copy (yellow)</option><option value="extra">Extra copy (white)</option></select></span>
+ <button class="b g" id="bsign">✍ Client signature</button><button class="b" id="dprint">Print / Save as PDF</button><button class="b g" id="dclose">Close</button>
  <p class="note">Have the contract wording reviewed by a Moroccan lawyer, and confirm with your insurer that your fleet policy allows per-rental certificates like this one.</p></div>
+ <div class="dbar" id="signp" hidden style="position:relative;display:block">
+  <b>Client signature — <span id="signn"></span></b>
+  <p class="note" style="margin:4px 0 8px">The client signs below with a finger, stylus or mouse. The signature is saved with the contract, together with the date, time and a fingerprint of the contract data.</p>
+  <canvas id="signc" width="600" height="200" style="width:100%;max-width:440px;height:147px;border:1px dashed #8896a4;border-radius:6px;background:#fafaf8;display:block" aria-label="Client signature pad"></canvas>
+  <label style="display:flex;gap:6px;align-items:center;margin:8px 0;font-size:13px;color:var(--ink)"><input type="checkbox" id="signok">I have read and accept the terms of this contract</label>
+  <div class="row" style="margin:0"><button class="b" id="sgo">Sign contract</button><button class="b g" id="sgcl">Clear</button><button class="b g" id="sgx">Cancel</button></div></div>
  <div id="docv"></div></div>
 <script>
 const $=id=>document.getElementById(id);
@@ -780,8 +828,8 @@ function renderClients(){$("clist").innerHTML=clients.map(c=>`<tr><td>${esc(c.na
 function esc(s){return String(s).replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]))}
 
 // Rentals, contracts & insurance certificates
-const AGK=["name","addr","phone","insurer","pol","cov","excess","dep","km"];
-let ag=Object.assign({name:"",addr:"",phone:"",insurer:"",pol:"",cov:"Third-party liability",excess:"3000",dep:"2000",km:"300"},store.get("agency",{}));
+const AGK=["name","addr","city","phone","insurer","pol","cov","excess","dep","km","short"];
+let ag=Object.assign({name:"",addr:"",city:"Casablanca",phone:"",insurer:"",pol:"",cov:"Third-party liability",excess:"3000",dep:"2000",km:"300",short:"7"},store.get("agency",{}));
 AGK.forEach(k=>{const e=$("ag_"+k);e.value=ag[k];e.oninput=()=>{ag[k]=e.value;store.set("agency",ag)}});
 const pad2=n=>String(n).padStart(2,"0");
 const localISO=d=>d.getFullYear()+"-"+pad2(d.getMonth()+1)+"-"+pad2(d.getDate())+"T"+pad2(d.getHours())+":"+pad2(d.getMinutes());
@@ -801,7 +849,7 @@ $("brent").onclick=()=>{const cl=clients[+$("rc").value],c=cars[+$("rcar").value
  const clash=rentals.find(r=>r.start&&!r.returned&&sameCar(r,c)&&new Date(r.start)<en&&new Date(r.end)>st);
  if(clash){alert(c.name+" ("+c.plate+") is already rented to "+clash.client+" from "+fmt(clash.start,"en")+" to "+fmt(clash.end,"en")+".");return}
  const no=nextNo(st);
- rentals.push({client:cl.name,car:c.plate,total:d*c.rate,paid:false,carId:c.id,carName:c.name,rate:c.rate,days:d,start:st.toISOString(),end:en.toISOString(),
+ rentals.push({client:cl.name,car:c.plate,total:d*c.rate,paid:false,carId:c.id,carName:c.name,rate:c.rate,days:d,start:st.toISOString(),end:en.toISOString(),bookedEnd:en.toISOString(),
   no,cno:"CI-"+no.slice(3),created:new Date().toISOString(),returned:false,cl:{name:cl.name,id:cl.id,lic:cl.lic||"",phone:cl.phone||""},ag:Object.assign({},ag)});
  store.set("rentals",rentals);c.rented=true;alertLog("Rental "+no+": "+c.plate+" to "+cl.name+" — insurance valid "+fmt(st,"en")+" to "+fmt(en,"en"));renderPay();$("rs").value=localISO(new Date())};
 window.pay=i=>{rentals[i].paid=true;store.set("rentals",rentals);renderPay()};
@@ -809,7 +857,7 @@ window.ret=i=>{const r=rentals[i];if(!confirm("End this rental now? The insuranc
  const n=new Date(),a=new Date(r.start);r.end=(n<a?a:n).toISOString();r.returned=true;store.set("rentals",rentals);
  const c=cars.find(x=>sameCar(r,x));if(c)c.rented=false;alertLog("Rental "+r.no+" ended — cover for "+r.car+" stopped");renderPay();render()};
 function renderPay(){$("plist").innerHTML=rentals.map((r,i)=>{const cv=cover(r);
-  const dc=r.start?`<div class="row" style="margin:0"><button class="b g" onclick="doc(${i},'contract')">Contract</button><button class="b g" onclick="doc(${i},'insurance')">Insurance</button>${r.returned||cv[0]=="expired"?"":`<button class="b g" onclick="ret(${i})">End rental</button>`}</div><span class="pill ${cv[1]}">${UI[cv[0]]}</span>`:'<span class="note">Created before documents existed</span>';
+  const dc=r.start?`<div class="row" style="margin:0"><button class="b g" onclick="doc(${i},'contract')">Contract</button><button class="b g" onclick="doc(${i},'insurance')">Insurance</button>${r.returned||cv[0]=="expired"?"":`<button class="b g" onclick="ret(${i})">End rental</button>`}</div><span class="pill ${cv[1]}">${UI[cv[0]]}</span> <span class="pill ${r.sig?"ok":"warn"}">${r.sig?"Contract signed":"Unsigned"}</span>`:'<span class="note">Created before documents existed</span>';
   return`<tr><td>${esc(r.client)}</td><td>${esc(r.car)}${r.carName?"<br><small>"+esc(r.carName)+"</small>":""}</td><td>${r.start?"<small>"+fmt(r.start,"en")+"<br>→ "+fmt(r.end,"en")+"</small>":"—"}</td><td>${r.total} MAD</td><td>${r.paid?'<span class="pill ok">Paid</span>':`<button class="b g" onclick="pay(${i})">Mark paid</button>`}</td><td>${dc}</td></tr>`}).join("")||'<tr><td colspan="6">No rentals yet.</td></tr>';
  const p=rentals.filter(r=>r.paid).reduce((s,r)=>s+r.total,0),u=rentals.filter(r=>!r.paid).reduce((s,r)=>s+r.total,0);$("tot").textContent="Collected: "+p+" MAD · Outstanding: "+u+" MAD"}
 setInterval(()=>{if($("pay").classList.contains("on"))renderPay()},30000);
@@ -852,27 +900,128 @@ fr:{ct:"Contrat de location de voiture",ci:"Attestation d'assurance — location
   `Franchise : l'assuré supporte les premiers ${a.excess} MAD de chaque sinistre.`,
   `En cas d'accident ou de vol, prévenir immédiatement l'agence et la police et ne pas reconnaître sa responsabilité.`],
  foot:(a,d)=>`Établi le ${d} par ${a.name||"l'agence"} au titre de la police flotte n° ${a.pol||"—"} (${a.insurer||"assureur"}).`}};
-function docHTML(r,type,L){const t=DT[L],a=r.ag||ag,e=esc,c=r.cl||{name:r.client,id:"",lic:"",phone:""},cv=cover(r),
- kv=rows=>`<table class="kv">${rows.map(x=>`<tr><th>${x[0]}</th><td>${e(x[1]===undefined||x[1]===""?"—":x[1])}</td></tr>`).join("")}</table>`,
- issued=fmt(r.created||r.start,L),
- head=(title,n)=>`<div class="dh"><div><b style="font-size:15px">${e(a.name||"Agency name")}</b><br>${e(a.addr)}<br>${e(a.phone)}</div><div style="text-align:right"><h3>${title}</h3>${n}<br>${t.issued} ${issued}</div></div>`,
- veh=`<h4>${t.veh}</h4>`+kv([[t.model,r.carName],[t.plate,r.car]]),
- per=h=>`<h4>${h}</h4>`+kv([[t.from,fmt(r.start,L)],[t.to,fmt(r.end,L)]].concat(r.returned?[]:[[t.dur,r.days+" "+t.d]])),
- person=h=>`<h4>${h}</h4>`+kv([[t.name,c.name],[t.idn,c.id],[t.lic,c.lic],[t.ph,c.phone]]);
- if(type=="insurance")return head(t.ci,t.cno+" <b>"+e(r.cno)+"</b>")+person(t.insured)+
-  `<h4>${t.insurer}</h4>`+kv([[t.insurer,a.insurer],[t.pol,a.pol],[t.cov,a.cov],[t.exc,a.excess+" MAD"]])+veh+per(t.cper)+
-  `<h4>${t.stat}</h4><span class="badge ${cv[1]}">${t.st[cv[0]]}</span> <small>${t.asof} ${fmt(new Date(),L)}</small>`+
-  `<h4>${t.cond}</h4><ol>${t.il(a,r).map(x=>`<li>${e(x)}</li>`).join("")}</ol><p class="foot">${e(t.foot(a,issued))}</p>`;
- return head(t.ct,t.no+" <b>"+e(r.no)+"</b>")+`<h4>${t.lessor}</h4>`+kv([[t.name,a.name],["",a.addr],[t.ph,a.phone]])+person(t.renter)+veh+per(t.per)+
-  `<h4>${t.price}</h4>`+kv([[t.rate,r.rate+" MAD"],[t.total,r.total+" MAD ("+(r.paid?t.paid:t.pend)+")"],[t.dep,a.dep+" MAD"]])+
-  `<h4>${t.terms}</h4><ol>${t.cl(a,r).map(x=>`<li>${e(x)}</li>`).join("")}</ol>`+
-  `<div class="sg"><div>${t.sig1}<br>${e(c.name)}</div><div>${t.sig2}</div></div>`}
+Object.assign(DT.en,{cpA:"ADMIN COPY · agency archive",cpC:"CLIENT COPY",cpX:"COPY",signedOn:"Signed electronically on",unsigned:"Not signed yet",hash:"Contract fingerprint",chg:"Contract data changed after signing",short:"SHORT-TERM RENTAL",long:"LONG-TERM RENTAL",token:"Token",secure:"SECURE DOCUMENT · SHA-256",only:"VALID ONLY DURING THE RENTAL PERIOD",
+ verifyTxt:"Scan the QR code, or enter this token in FleetDesk → Verify. Any change to the name, vehicle or dates makes the token invalid. Cover ends automatically when the car is returned."});
+Object.assign(DT.fr,{cpA:"EXEMPLAIRE ADMINISTRATION · archive agence",cpC:"EXEMPLAIRE CLIENT",cpX:"COPIE",signedOn:"Signé électroniquement le",unsigned:"Pas encore signé",hash:"Empreinte du contrat",chg:"Données du contrat modifiées après signature",short:"LOCATION COURTE DURÉE",long:"LOCATION LONGUE DURÉE",token:"Jeton",secure:"DOCUMENT SÉCURISÉ · SHA-256",only:"VALABLE UNIQUEMENT PENDANT LA LOCATION",
+ verifyTxt:"Scannez le QR code ou saisissez ce jeton dans FleetDesk → Vérifier. Toute modification du nom, du véhicule ou des dates invalide le jeton. La garantie cesse automatiquement au retour du véhicule."});
+
+// ---- Branding: logo, agent signature, stamp ----
+let brand=Object.assign({logo:"",sig:"",stamp:"",agent:"",key:""},store.get("brand",{}));
+if(!brand.key){brand.key=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,"0")).join("");try{localStorage.setItem("brand",JSON.stringify(brand))}catch(e){}}
+let bt;function saveBrand(){try{localStorage.setItem("brand",JSON.stringify(brand))}catch(e){alert("Browser storage is full — use a smaller logo or stamp.")}
+ clearTimeout(bt);bt=setTimeout(()=>{if(user)db.collection("fleet_data").doc("brand").set(brand).catch(e=>setSync("Sync blocked: "+e.code,"bad"))},500)}
+function mkPad(cv){const x=cv.getContext("2d");let dr=false,has=false;cv.style.touchAction="none";
+ const pos=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*cv.width/r.width,(e.clientY-r.top)*cv.height/r.height]};
+ cv.onpointerdown=e=>{e.preventDefault();try{cv.setPointerCapture(e.pointerId)}catch(_){}dr=true;has=true;const[a,b]=pos(e);x.lineWidth=3;x.lineCap=x.lineJoin="round";x.strokeStyle="#0B1D35";x.beginPath();x.moveTo(a,b);x.lineTo(a+.1,b);x.stroke();x.beginPath();x.moveTo(a,b)};
+ cv.onpointermove=e=>{if(!dr)return;const[a,b]=pos(e);x.lineTo(a,b);x.stroke();x.beginPath();x.moveTo(a,b)};
+ cv.onpointerup=cv.onpointercancel=()=>{dr=false};
+ return{clear(){x.clearRect(0,0,cv.width,cv.height);has=false},get has(){return has},data(){return cv.toDataURL("image/png")},
+  load(u){const im=new Image();im.onload=()=>{x.clearRect(0,0,cv.width,cv.height);x.drawImage(im,0,0,cv.width,cv.height);has=true};im.src=u}}}
+const padA=mkPad($("sgc")),padC=mkPad($("signc"));
+function shrink(f,mw,mh,cb){const im=new Image();im.onload=()=>{const k=Math.min(1,mw/im.width,mh/im.height),c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(im.src);cb(c.toDataURL("image/png"))};im.onerror=()=>alert("This image could not be read.");im.src=URL.createObjectURL(f)}
+function drawBrandUI(){$("lg_p").hidden=!brand.logo;if(brand.logo)$("lg_p").src=brand.logo;$("st_p").hidden=!brand.stamp;if(brand.stamp)$("st_p").src=brand.stamp;
+ $("bg_name").value=brand.agent||"";if(brand.sig)padA.load(brand.sig);else padA.clear();$("sg_st").className="pill "+(brand.sig?"ok":"off");$("sg_st").textContent=brand.sig?"Saved":"Not saved"}
+$("lg_f").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)shrink(f,400,160,u=>{brand.logo=u;saveBrand();drawBrandUI()})};
+$("lg_x").onclick=()=>{brand.logo="";saveBrand();drawBrandUI()};
+$("bg_name").oninput=e=>{brand.agent=e.target.value;saveBrand()};
+$("sg_c").onclick=()=>padA.clear();
+$("sg_s").onclick=()=>{if(!padA.has){if(brand.sig&&confirm("Remove the saved signature?")){brand.sig="";saveBrand();drawBrandUI()}else if(!brand.sig)alert("Draw the signature first.");return}brand.sig=padA.data();saveBrand();drawBrandUI()};
+$("st_i").onclick=()=>$("st_f").click();
+$("st_f").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)shrink(f,300,300,u=>{brand.stamp=u;saveBrand();drawBrandUI()})};
+$("st_x").onclick=()=>{brand.stamp="";saveBrand();drawBrandUI()};
+function autoStamp(){if(!ag.name){alert("Enter the agency name first (Agency & insurance details).");return}
+ const c=document.createElement("canvas");c.width=c.height=240;const x=c.getContext("2d"),cx=120,cy=120,ink="#1F3C88",acc="#0E6BA8";
+ x.beginPath();x.arc(cx,cy,112,0,6.2832);x.strokeStyle=ink;x.lineWidth=6;x.stroke();x.beginPath();x.arc(cx,cy,98,0,6.2832);x.strokeStyle=acc;x.lineWidth=2.5;x.stroke();
+ const arc=(txt,rad,st,cw)=>{txt=txt.toUpperCase().slice(0,26);const sp=Math.min(.21,2.7/Math.max(txt.length,1));x.font="bold 14px Arial";x.fillStyle=ink;x.textAlign="center";x.textBaseline="middle";
+  for(let i=0;i<txt.length;i++){const an=st+(cw?1:-1)*(i-(txt.length-1)/2)*sp;x.save();x.translate(cx+rad*Math.cos(an),cy+rad*Math.sin(an));x.rotate(an+(cw?Math.PI/2:-Math.PI/2));x.fillText(txt[i],0,0);x.restore()}};
+ arc(ag.name,80,-Math.PI/2,true);arc((ag.city||"")+" · MAROC",80,Math.PI/2,false);
+ const done=()=>{brand.stamp=c.toDataURL("image/png");saveBrand();drawBrandUI()};
+ if(brand.logo){const im=new Image();im.onload=()=>{const k=Math.min(110/im.width,60/im.height);x.drawImage(im,cx-im.width*k/2,cy-im.height*k/2,im.width*k,im.height*k);done()};im.onerror=done;im.src=brand.logo}
+ else{x.fillStyle=acc;x.beginPath();x.arc(cx,cy,24,0,6.2832);x.fill();x.fillStyle="#fff";x.font="bold 22px Arial";x.textAlign="center";x.textBaseline="middle";x.fillText("★",cx,cy+1);done()}}
+$("st_a").onclick=autoStamp;
+drawBrandUI();
+
+// ---- Security: SHA-256 (works on file:// and http) ----
+function sha256(m){const rr=(n,x)=>(x>>>n)|(x<<(32-n)),by=Array.from(new TextEncoder().encode(m)),l=by.length*8;
+ by.push(128);while(by.length%64!=56)by.push(0);for(let i=7;i>=0;i--)by.push(i>3?0:(l>>>(i*8))&255);
+ const K=[],H=[];for(let n=2,c=0;c<64;n++){let p=1;for(let d=2;d*d<=n;d++)if(n%d==0){p=0;break}if(p){if(c<8)H[c]=Math.floor((Math.sqrt(n)%1)*4294967296)|0;K[c++]=Math.floor((Math.cbrt(n)%1)*4294967296)|0}}
+ for(let o=0;o<by.length;o+=64){const w=[];for(let i=0;i<16;i++)w[i]=(by[o+4*i]<<24)|(by[o+4*i+1]<<16)|(by[o+4*i+2]<<8)|by[o+4*i+3];
+  for(let i=16;i<64;i++){const a=w[i-15],b=w[i-2];w[i]=(w[i-16]+(rr(7,a)^rr(18,a)^(a>>>3))+w[i-7]+(rr(17,b)^rr(19,b)^(b>>>10)))|0}
+  let[a,b,c,d,e,f,g,h]=H;
+  for(let i=0;i<64;i++){const t1=(h+(rr(6,e)^rr(11,e)^rr(25,e))+((e&f)^(~e&g))+K[i]+w[i])|0,t2=((rr(2,a)^rr(13,a)^rr(22,a))+((a&b)^(a&c)^(b&c)))|0;h=g;g=f;f=e;e=(d+t1)|0;d=c;c=b;b=a;a=(t1+t2)|0}
+  [a,b,c,d,e,f,g,h].forEach((v,i)=>H[i]=(H[i]+v)|0)}
+ return H.map(x=>(x>>>0).toString(16).padStart(8,"0")).join("")}
+const AGof=r=>Object.assign({},ag,r.ag||{});
+const grp=t=>t.match(/.{1,4}/g).join("-");
+// Contract fingerprint: ties the signature to the booked data (not changed by an early return)
+const chash=r=>sha256(["CT",r.no,(r.cl||{}).id,r.car,r.start,r.bookedEnd||r.end,r.total].join("|").toUpperCase()).slice(0,16).toUpperCase();
+// Certificate token: also mixes in a secret key that is never printed
+const tok=r=>sha256([r.cno,r.client,(r.cl||{}).id,r.car,r.start,r.bookedEnd||r.end,AGof(r).pol,brand.key].join("|").toUpperCase()).slice(0,32).toUpperCase();
+
+// ---- Document building ----
+const kvT=rows=>`<table class="kv">${rows.map(x=>`<tr><th>${x[0]}</th><td>${esc(x[1]===undefined||x[1]===""?"—":x[1])}</td></tr>`).join("")}</table>`;
+const two2=(h1,r1,h2,r2)=>`<div class="two"><div><h4>${h1}</h4>${kvT(r1)}</div><div><h4>${h2}</h4>${kvT(r2)}</div></div>`;
+function hdr(r,t,L,a,title,n,tag){const lg=brand.logo?`<img class="lg" src="${brand.logo}" alt="">`:"";
+ return`<div class="dh"><div style="display:flex;align-items:center;gap:12px">${lg}<div><b style="font-size:15px">${esc(a.name||"Agency name")}</b><br>${esc(a.addr)}<br>${esc(a.phone)}</div></div><div style="text-align:right"><h3>${title}</h3>${n}<br>${t.issued} ${fmt(r.created||r.start,L)}${tag?`<div class="cpl">${tag}</div>`:""}</div></div>`}
+const perRows=(t,r,L)=>[[t.from,fmt(r.start,L)],[t.to,fmt(r.end,L)]].concat(r.returned?[]:[[t.dur,r.days+" "+t.d]]);
+const clOf=r=>r.cl||{name:r.client,id:"",lic:"",phone:""};
+function contractHTML(r,L,copy){const t=DT[L],a=AGof(r),c=clOf(r),sg=r.sig,changed=sg&&sg.hash!=chash(r),
+ cls={admin:"pr",client:"py",extra:"pw"}[copy],tag={admin:t.cpA,client:t.cpC,extra:t.cpX}[copy];
+ return`<div class="paper ${cls}">${brand.logo?`<img class="bgl logo-wm" src="${brand.logo}" alt="">`:""}`+hdr(r,t,L,a,t.ct,t.no+" <b>"+esc(r.no)+"</b>",tag)+
+ two2(t.lessor,[[t.name,a.name],["",a.addr],[t.ph,a.phone]],t.renter,[[t.name,c.name],[t.idn,c.id],[t.lic,c.lic],[t.ph,c.phone]])+
+ two2(t.veh,[[t.model,r.carName],[t.plate,r.car]],t.per,perRows(t,r,L))+
+ `<h4>${t.price}</h4>`+kvT([[t.rate,r.rate+" MAD"],[t.total,r.total+" MAD ("+(r.paid?t.paid:t.pend)+")"],[t.dep,a.dep+" MAD"]])+
+ `<h4>${t.terms}</h4><ol>${t.cl(a,r).map(x=>`<li>${esc(x)}</li>`).join("")}</ol>`+
+ `<div class="sg"><div class="sb"><div class="si">${sg?`<img src="${sg.img}" alt="">`:""}</div><div class="sl">${t.sig1}<br>${esc(c.name)}<br><small>${sg?t.signedOn+" "+fmt(sg.at,L):`<span style="color:#a00">${t.unsigned}</span>`}</small></div></div>`+
+ `<div class="sb"><div class="si">${brand.sig?`<img src="${brand.sig}" alt="">`:""}${brand.stamp?`<img class="stp" src="${brand.stamp}" alt="">`:""}</div><div class="sl">${t.sig2}<br>${esc(brand.agent||a.name||"")}</div></div></div>`+
+ (sg?`<p class="foot">${t.hash}: <b style="font-family:monospace">${grp(sg.hash)}</b>${changed?` — <b style="color:#a00">⚠ ${t.chg}</b>`:""}</p>`:"")+`</div>`}
+// Security artwork for the certificate
+function guil(col,w=800,h=34,n=9){let s="";for(let k=0;k<n;k++){let d="M0 "+h/2;for(let x=0;x<=w;x+=4)d+=" L"+x+" "+(h/2+h*.42*Math.sin(x/(26+k*1.7)+k*.5)*Math.cos(x/90+k*.3)).toFixed(1);s+=`<path d="${d}"/>`}
+ return`<svg class="gl" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" width="100%" height="${h}" aria-hidden="true"><g fill="none" stroke="${col}" stroke-width=".6" opacity=".8">${s}</g></svg>`}
+function rosette(col){let s="";for(let i=0;i<24;i++)s+=`<ellipse cx="150" cy="150" rx="140" ry="${30+(i%4)*14}" transform="rotate(${i*7.5} 150 150)"/>`;
+ return`<svg class="bgl ros" viewBox="0 0 300 300" aria-hidden="true"><g fill="none" stroke="${col}" stroke-width=".7">${s}</g><circle cx="150" cy="150" r="146" fill="none" stroke="${col}" stroke-width="1.2"/></svg>`}
+function sealSVG(r){let s="";for(let i=0;i<9;i++)s+=`<ellipse cx="50" cy="50" rx="44" ry="${12+(i%3)*8}" transform="rotate(${i*20} 50 50)"/>`;
+ return`<svg viewBox="0 0 100 100" width="86" height="86" style="flex:none" aria-label="Security seal"><defs><linearGradient id="hg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6fa8"/><stop offset=".3" stop-color="#ffd54a"/><stop offset=".55" stop-color="#4fe3b5"/><stop offset=".8" stop-color="#5aa5ff"/><stop offset="1" stop-color="#c47bff"/></linearGradient></defs><circle cx="50" cy="50" r="47" fill="url(#hg)"/><g fill="none" stroke="#fff" stroke-width=".6" opacity=".85">${s}</g><circle cx="50" cy="50" r="33" fill="none" stroke="#fff" stroke-width="1.5"/><text x="50" y="48" text-anchor="middle" font-size="9" font-weight="700" fill="#12202E" font-family="Arial">SECURE</text><text x="50" y="60" text-anchor="middle" font-size="7" fill="#12202E" font-family="Arial">${esc(r.cno.slice(3))}</text></svg>`}
+function certHTML(r,L){const t=DT[L],a=AGof(r),c=clOf(r),cv=cover(r),isShort=r.days<=(+a.short||7),cls=isShort?"pr":"py",ink=isShort?"#9B2D20":"#7A6200",tk=tok(r),
+ qr=["FLEETDESK",r.cno,c.name,r.car,r.start,r.bookedEnd||r.end,tk].map(x=>String(x).replace(/\|/g,"/")).join("|"),
+ mc=esc(`${r.cno} · ${c.name} · ${r.car} · ${fmt(r.start,"en")} → ${fmt(r.end,"en")} · `.toUpperCase().repeat(8)),issued=fmt(r.created||r.start,L),
+ wmk=`<svg class="bgl wmk" width="100%" height="100%" aria-hidden="true"><defs><pattern id="wmp" width="300" height="110" patternUnits="userSpaceOnUse" patternTransform="rotate(-24)"><text x="0" y="30" font-size="13" font-weight="700" font-family="Arial" fill="${ink}">${esc(a.name||"AGENCY")} · ${esc(r.cno)}</text><text x="150" y="85" font-size="11" font-weight="700" font-family="Arial" fill="${ink}">${esc(t.only)}</text></pattern></defs><rect width="100%" height="100%" fill="url(#wmp)"/></svg>`;
+ return`<div class="paper cert ${cls}">${wmk}${rosette(ink)}${brand.logo?`<img class="bgl logo-wm" src="${brand.logo}" alt="">`:""}<div class="mc">${mc}</div>`+
+ hdr(r,t,L,a,t.ci,t.cno+" <b>"+esc(r.cno)+"</b>",isShort?t.short:t.long)+guil(ink)+
+ two2(t.insured,[[t.name,c.name],[t.idn,c.id],[t.lic,c.lic]],t.insurer,[[t.insurer,a.insurer],[t.pol,a.pol],[t.cov,a.cov],[t.exc,a.excess+" MAD"]])+
+ two2(t.veh,[[t.model,r.carName],[t.plate,r.car]],t.cper,perRows(t,r,L))+
+ `<h4>${t.stat}</h4><div><span class="badge ${cv[1]}">${t.st[cv[0]]}</span> <small>${t.asof} ${fmt(new Date(),L)}</small></div>`+
+ `<h4>${t.cond}</h4><ol>${t.il(a,r).map(x=>`<li>${esc(x)}</li>`).join("")}</ol>`+
+ `<div class="secrow"><div class="qr" data-t="${esc(qr)}"></div><div class="tkb"><b>${t.secure}</b><div class="tk">${t.token}: ${grp(tk)}</div><div>${esc(t.verifyTxt)}</div></div>${sealSVG(r)}`+
+ `<div class="sb" style="flex:0 0 150px"><div class="si">${brand.sig?`<img src="${brand.sig}" alt="">`:""}${brand.stamp?`<img class="stp" src="${brand.stamp}" alt="">`:""}</div><div class="sl">${esc(brand.agent||a.name||"")}</div></div></div>`+
+ `<p class="foot">${esc(t.foot(a,issued))}</p><div class="mc">${mc}</div></div>`}
 let curDoc=null;
-const drawDoc=()=>{const r=rentals[curDoc.i];$("docv").innerHTML=docHTML(r,curDoc.type,$("dl").value)};
-window.doc=(i,type)=>{curDoc={i,type};$("docm").hidden=false;$("docm").scrollTop=0;drawDoc()};
-$("dl").onchange=drawDoc;$("dclose").onclick=()=>{$("docm").hidden=true};
+function drawDoc(){const r=rentals[curDoc.i],L=$("dl").value;let h;
+ if(curDoc.type=="insurance")h=certHTML(r,L);else{const v=$("dc").value;h=(v=="all"?["admin","client","extra"]:[v]).map(k=>contractHTML(r,L,k)).join("")}
+ $("docv").innerHTML=h;$("bsign").textContent=r.sig?"✍ Re-sign":"✍ Client signature";
+ document.querySelectorAll("#docv .qr").forEach(el=>{if(window.QRCode){try{new QRCode(el,{text:el.dataset.t,width:104,height:104,colorDark:"#000000",colorLight:"#ffffff",correctLevel:QRCode.CorrectLevel.M});return}catch(e){}}el.textContent=el.dataset.t})}
+window.doc=(i,type)=>{curDoc={i,type};const c=type=="contract";$("cpw").hidden=!c;$("bsign").hidden=!c;$("signp").hidden=true;$("docm").hidden=false;$("docm").scrollTop=0;drawDoc()};
+$("dl").onchange=drawDoc;$("dc").onchange=drawDoc;
+$("dclose").onclick=()=>{$("docm").hidden=true;$("signp").hidden=true};
 $("dprint").onclick=()=>{drawDoc();const r=rentals[curDoc.i],t=document.title;document.title=(curDoc.type=="insurance"?r.cno:r.no)+" — "+r.client;window.print();document.title=t};
-document.addEventListener("keydown",e=>{if(e.key=="Escape")$("docm").hidden=true});
+document.addEventListener("keydown",e=>{if(e.key=="Escape"){$("docm").hidden=true;$("signp").hidden=true}});
+// Online signing of the contract
+$("bsign").onclick=()=>{const r=rentals[curDoc.i];if(r.sig&&!confirm("This contract is already signed. Remove that signature and sign again?"))return;
+ padC.clear();$("signok").checked=false;$("signn").textContent=clOf(r).name;$("signp").hidden=false;$("signp").scrollIntoView({block:"nearest"})};
+$("sgcl").onclick=()=>padC.clear();$("sgx").onclick=()=>{$("signp").hidden=true};
+$("sgo").onclick=()=>{const r=rentals[curDoc.i];if(!padC.has){alert("The client must sign in the box first.");return}if(!$("signok").checked){alert("Please tick the box to accept the contract terms.");return}
+ r.sig={img:padC.data(),at:new Date().toISOString(),hash:chash(r)};store.set("rentals",rentals);$("signp").hidden=true;alertLog("Contract "+r.no+" signed on screen by "+r.client);drawDoc();renderPay()};
+// Verify a certificate (by number, token, or QR text)
+$("vgo").onclick=()=>{const raw=$("vq").value.trim(),R=$("vres");if(!raw){R.innerHTML="";return}
+ const parts=raw.split("|"),isQR=parts[0]=="FLEETDESK"&&parts.length>=7,key=(isQR?parts[1]:raw).toUpperCase().replace(/\s/g,""),given=(isQR?parts[parts.length-1]:raw).toUpperCase().replace(/[^0-9A-F]/g,"");
+ let r=rentals.find(x=>x.start&&(x.cno==key||x.no==key)),byTok=false;
+ if(!r&&given.length>=8){r=rentals.find(x=>x.start&&tok(x).startsWith(given));byTok=!!r}
+ if(!r){R.innerHTML='<p class="pill bad" style="margin-top:10px;display:inline-block">No document matches — treat it as invalid</p>';return}
+ const exp=tok(r),cv=cover(r),c=clOf(r),tokOK=isQR?parts[parts.length-1].toUpperCase()==exp:byTok?true:null,bad=tokOK===false;
+ R.innerHTML=`<div style="margin-top:10px;padding:10px;border:1px solid var(--line);border-left:4px solid var(--${bad?"bad":cv[1]=="ok"?"ok":cv[1]=="warn"?"warn":"mut"});border-radius:6px;background:var(--bg)">`+
+  `<b>${esc(r.cno)}</b> <span class="pill ${cv[1]}">${UI[cv[0]]}</span> ${tokOK===true?'<span class="pill ok">Token matches</span>':bad?'<span class="pill bad">TOKEN MISMATCH — altered or forged</span>':'<span class="pill off">Token not checked</span>'}<br>`+
+  `Holder: <b>${esc(c.name)}</b> (${esc(c.id)})<br>Car: ${esc(r.carName||"")} <b>${esc(r.car)}</b><br>Period: ${fmt(r.start,"en")} → ${fmt(r.end,"en")}<br>Contract: ${esc(r.no)} · ${r.sig?"signed on screen":"not signed"}<br>`+
+  `<small>Expected token: <code>${grp(exp)}</code></small></div>`};
 
 // Firebase sync (same project as the visa platform)
 firebase.initializeApp({apiKey:"AIzaSyDnp4fC2_cEw04ydtWOwYgVzRUsqScufFs",authDomain:"cars-website-558c0.firebaseapp.com",projectId:"cars-website-558c0",storageBucket:"cars-website-558c0.firebasestorage.app",messagingSenderId:"142475379783",appId:"1:142475379783:web:2849d07fb6eb8da4715d62"});
@@ -894,6 +1043,7 @@ auth.onAuthStateChanged(async u=>{unsubs.forEach(f=>f());unsubs=[];user=u;$("log
    if(k=="clients")clients=a;else rentals=a;
    try{localStorage.setItem(k,JSON.stringify(a))}catch(e){}
    renderClients();renderPay();setSync("Synced","ok")},e=>setSync("Sync blocked: "+e.code,"bad")))}
+ try{const bd=await db.collection("fleet_data").doc("brand").get();if(bd.exists){Object.assign(brand,bd.data());try{localStorage.setItem("brand",JSON.stringify(brand))}catch(e){}drawBrandUI()}else saveBrand()}catch(e){}
  try{const l=await db.collection("fleet_data").doc("live").get();
   if(l.exists)(l.data().cars||[]).forEach(sv=>{const c=cars.find(x=>x.id==sv.id||x.plate==sv.plate);if(c){if(sv.id&&sv.plate)c.plate=sv.plate;Object.assign(c,{on:sv.on,limit:sv.limit,stolen:sv.stolen});c.target=sv.speed||0;c.speed=sv.speed||0;if(sv.man)c.man=sv.man;if(sv.open)c.open=sv.open;if(sv.tp){c.tp=sv.tp;c.bt=sv.bt||c.bt;c.pad=sv.pad||c.pad;c.bf=sv.bf||c.bf;c.hl=sv.hl}}});
   const al=await db.collection("fleet_alerts").orderBy("at","desc").limit(30).get();
