@@ -102,6 +102,17 @@ video,canvas.pv,img.pv{max-width:100%;border-radius:6px;background:#000}
 .paper .qr{width:112px;height:112px;background:#fff;padding:4px;flex:none;font:7px/1.2 monospace;word-break:break-all;overflow:hidden}
 .paper .qr img,.paper .qr canvas{display:block}
 .paper .tkb{flex:1;font-size:10px}
+#condm{position:fixed;inset:0;background:#0b121bcc;z-index:1900;overflow:auto;padding:16px}
+.cm{max-width:960px;margin:0 auto;background:var(--card);border-radius:10px;padding:16px}
+.cmg{display:grid;grid-template-columns:240px 1fr;gap:18px;margin-top:10px}
+@media(max-width:780px){.cmg{grid-template-columns:1fr}}
+.cmcar{width:100%;max-width:240px;display:block;margin:0 auto}
+.cmcar .zn{cursor:pointer;outline:none}.cmcar .zn:hover rect,.cmcar .zn:focus rect{stroke:#0E6BA8;stroke-width:2.5}
+#cm_list{padding-left:20px;margin:6px 0}#cm_list li{margin:5px 0;font-size:13px}
+.kmbox{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:10px 0;font-size:13px;line-height:1.6}
+.kmbox.bad{border-color:var(--bad);background:#C62F2A14}.kmbox.warn{border-color:var(--warn);background:#B7791F14}
+.paper .dl{padding-left:18px;margin:4px 0;font-size:11px}.paper .nw{color:#B3261E}.paper .cmcar{max-width:130px}
+.paper.cond .two>div{min-width:0}
 .ar{direction:rtl;unicode-bidi:isolate;font-family:"Noto Naskh Arabic","Segoe UI",Tahoma,Arial,sans-serif;font-size:1.05em;font-weight:400}
 .paper table.pt th,.paper table.pt td{font-size:11px;padding:2px 4px;text-align:center;width:auto}
 .paper table.pt thead th{color:#333;font-weight:700;border-bottom:1px solid #0005}.paper table.pt tbody th{text-align:left}
@@ -169,6 +180,7 @@ video,canvas.pv,img.pv{max-width:100%;border-radius:6px;background:#000}
   <label for="rs">Pick-up date and time</label><input id="rs" type="datetime-local" style="width:100%">
   <label for="rd">Days</label><input id="rd" type="number" min="1" value="3" style="width:100%">
   <p class="note" style="margin:4px 0 0">Provisional insurance attestations can be limited to 1 month. For longer rentals, check with your insurer which attestation applies.</p>
+  <div class="row"><div style="flex:1"><label for="rkm">Allowed km per day (0 = unlimited)</label><input id="rkm" type="number" min="0" style="width:100%"></div><div style="flex:1"><label for="rkr">Extra km price (MAD per km)</label><input id="rkr" type="number" min="0" step="0.1" style="width:100%"></div></div>
   <label for="rin">Insurer's own attestation no. (optional)</label><input id="rin" style="width:100%" placeholder="Printed on the certificate if you have one">
   <div class="row"><button class="b" id="brent">Create rental</button></div>
   <p class="note">Each rental gets a contract (3 coloured copies, signed on screen) and an insurance certificate in the client's name, valid only from pick-up until the end of the rental or the car's return.</p></div>
@@ -188,7 +200,7 @@ video,canvas.pv,img.pv{max-width:100%;border-radius:6px;background:#000}
   <label for="ag_insurer">Insurance company</label><input id="ag_insurer" style="width:100%">
   <label for="ag_pol">Fleet policy number</label><input id="ag_pol" style="width:100%">
   <label for="ag_cov">Coverage (as written in your policy)</label><input id="ag_cov" style="width:100%">
-  <div class="row"><div><label for="ag_excess">Excess (MAD)</label><input id="ag_excess" type="number" min="0" style="width:100px"></div><div><label for="ag_dep">Deposit (MAD)</label><input id="ag_dep" type="number" min="0" style="width:100px"></div><div><label for="ag_km">Km / day</label><input id="ag_km" type="number" min="0" style="width:80px"></div><div><label for="ag_short">Short = up to (days)</label><input id="ag_short" type="number" min="1" style="width:90px"></div></div>
+  <div class="row"><div><label for="ag_excess">Excess (MAD)</label><input id="ag_excess" type="number" min="0" style="width:100px"></div><div><label for="ag_dep">Deposit (MAD)</label><input id="ag_dep" type="number" min="0" style="width:100px"></div><div><label for="ag_km">Km / day</label><input id="ag_km" type="number" min="0" style="width:80px"></div><div><label for="ag_short">Short = up to (days)</label><input id="ag_short" type="number" min="1" style="width:90px"></div><div><label for="ag_kmrate">Extra km (MAD/km)</label><input id="ag_kmrate" type="number" min="0" step="0.1" style="width:100px"></div></div>
   <p class="note">Insurance paper: <b style="color:var(--bad)">red</b> for short rentals (up to the number of days above), <b style="color:var(--warn)">yellow</b> for longer ones. Contract copies: <b style="color:var(--bad)">red</b> = admin, <b style="color:var(--warn)">yellow</b> = client, white = extra copy.</p></div>
  <div class="card"><h2>Logo, signature &amp; stamp</h2>
   <label for="lg_f">Company logo</label><div class="row"><input type="file" id="lg_f" accept="image/*"><button class="b g" id="lg_x">Remove</button></div>
@@ -205,6 +217,22 @@ video,canvas.pv,img.pv{max-width:100%;border-radius:6px;background:#000}
 
 <section class="tab" id="log"><div class="card"><h2>Alerts</h2><ul id="alerts"></ul></div></section>
 </main>
+<div id="condm" hidden role="dialog" aria-modal="true" aria-label="Vehicle condition"><div class="cm">
+ <div class="row" style="justify-content:space-between;margin:0 0 6px"><h2 style="margin:0">Vehicle condition — <span id="cmt"></span></h2><button class="b g" id="cm_close">Close</button></div>
+ <div class="row" style="margin:0"><button class="b" id="cm_tab_out">Pick-up (check-out)</button><button class="b g" id="cm_tab_in">Return (check-in)</button><button class="b g" id="cm_rep">View / print report</button></div>
+ <div class="cmg"><div><div id="cmcarw"></div><p class="note" style="text-align:center">Tap a part of the car to select it.<br><span style="color:#b8920f">■</span> minor <span style="color:#FF8A00">■</span> moderate <span style="color:#D32F2F">■</span> severe</p></div>
+ <div>
+  <div class="row" style="margin:0"><div style="flex:1"><label for="cm_km">Odometer (km)</label><input id="cm_km" type="number" min="0" style="width:100%"></div><div style="flex:1"><label for="cm_fuel">Fuel level</label><select id="cm_fuel" style="width:100%"></select></div></div>
+  <div class="row" id="cm_allow" style="margin:0"><div style="flex:1"><label for="cm_kmday">Allowed km per day (0 = unlimited)</label><input id="cm_kmday" type="number" min="0" style="width:100%"></div><div style="flex:1"><label for="cm_kmrate">Extra km price (MAD/km)</label><input id="cm_kmrate" type="number" min="0" step="0.1" style="width:100%"></div></div>
+  <h3 style="margin:14px 0 2px;font-size:14px">Scratches &amp; damages</h3>
+  <label style="display:flex;gap:6px;align-items:center;margin:4px 0"><input type="checkbox" id="cm_none">No visible damage</label>
+  <div class="row"><select id="cm_z" aria-label="Part of the car"></select><select id="cm_t" aria-label="Type of damage"></select><select id="cm_s" aria-label="Severity"></select></div>
+  <div class="row"><input id="cm_n" placeholder="Note (optional), e.g. 5 cm long" style="flex:1" aria-label="Damage note"><button class="b" id="cm_add">Add damage</button></div>
+  <ol id="cm_list"></ol>
+  <label for="cm_note">General notes</label><input id="cm_note" style="width:100%" placeholder="Interior, accessories, spare wheel…">
+  <h3 style="margin:14px 0 4px;font-size:14px">Full status (automatic)</h3><div id="cm_status"></div><div id="cm_mile"></div>
+  <div class="row"><button class="b" id="cm_save">Save</button><button class="b" id="cm_done" hidden style="background:var(--bad)">Complete return &amp; end cover</button><button class="b g" id="cm_skip" hidden>End without inspection</button></div>
+ </div></div></div></div>
 <div id="docm" hidden role="dialog" aria-modal="true" aria-label="Document preview"><div class="dbar">
  <label for="dl" style="margin:0">Language</label><select id="dl"><option value="en">English</option><option value="fr">Français</option><option value="fa">Français + العربية</option></select>
  <span id="cpw" style="display:inline-flex;gap:6px;align-items:center"><label for="dc" style="margin:0">Copies</label><select id="dc"><option value="all">All 3 copies</option><option value="admin">Admin copy (red)</option><option value="client">Client copy (yellow)</option><option value="extra">Extra copy (white)</option></select></span>
@@ -839,9 +867,10 @@ function renderClients(){$("clist").innerHTML=clients.map(c=>`<tr><td>${esc(c.na
 function esc(s){return String(s).replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]))}
 
 // Rentals, contracts & insurance certificates
-const AGK=["name","addr","city","phone","insurer","pol","cov","excess","dep","km","short"];
-let ag=Object.assign({name:"",addr:"",city:"Casablanca",phone:"",insurer:"",pol:"",cov:"Third-party liability",excess:"3000",dep:"2000",km:"300",short:"7"},store.get("agency",{}));
-AGK.forEach(k=>{const e=$("ag_"+k);e.value=ag[k];e.oninput=()=>{ag[k]=e.value;store.set("agency",ag)}});
+const AGK=["name","addr","city","phone","insurer","pol","cov","excess","dep","km","kmrate","short"];
+let ag=Object.assign({name:"",addr:"",city:"Casablanca",phone:"",insurer:"",pol:"",cov:"Third-party liability",excess:"3000",dep:"2000",km:"300",kmrate:"2",short:"7"},store.get("agency",{}));
+AGK.forEach(k=>{const e=$("ag_"+k);e.value=ag[k];e.oninput=()=>{ag[k]=e.value;store.set("agency",ag);if(k=="km")$("rkm").value=e.value;if(k=="kmrate")$("rkr").value=e.value}});
+$("rkm").value=ag.km;$("rkr").value=ag.kmrate;
 const pad2=n=>String(n).padStart(2,"0");
 const localISO=d=>d.getFullYear()+"-"+pad2(d.getMonth()+1)+"-"+pad2(d.getDate())+"T"+pad2(d.getHours())+":"+pad2(d.getMinutes());
 const fmt=(x,L)=>new Date(x).toLocaleString(L=="fr"||L=="fa"?"fr-FR":"en-GB",{dateStyle:"medium",timeStyle:"short"});
@@ -859,18 +888,21 @@ $("brent").onclick=()=>{const cl=clients[+$("rc").value],c=cars[+$("rcar").value
  const en=new Date(st.getTime()+d*864e5);
  const clash=rentals.find(r=>r.start&&!r.returned&&sameCar(r,c)&&new Date(r.start)<en&&new Date(r.end)>st);
  if(clash){alert(c.name+" ("+c.plate+") is already rented to "+clash.client+" from "+fmt(clash.start,"en")+" to "+fmt(clash.end,"en")+".");return}
- const no=nextNo(st);
- rentals.push({client:cl.name,car:c.plate,total:d*c.rate,paid:false,carId:c.id,carName:c.name,rate:c.rate,days:d,start:st.toISOString(),end:en.toISOString(),bookedEnd:en.toISOString(),veh:Object.assign({},c.det||{}),insNo:$("rin").value.trim(),
+ const no=nextNo(st),kmd=$("rkm").value===""?(+ag.km||0):Math.max(0,+$("rkm").value),kmr=$("rkr").value===""?(+ag.kmrate||0):Math.max(0,+$("rkr").value);
+ rentals.push({kmDay:kmd,kmRate:kmr,client:cl.name,car:c.plate,total:d*c.rate,paid:false,carId:c.id,carName:c.name,rate:c.rate,days:d,start:st.toISOString(),end:en.toISOString(),bookedEnd:en.toISOString(),veh:Object.assign({},c.det||{}),insNo:$("rin").value.trim(),
   no,cno:"CI-"+no.slice(3),created:new Date().toISOString(),returned:false,cl:{name:cl.name,id:cl.id,lic:cl.lic||"",phone:cl.phone||""},ag:Object.assign({},ag)});
- store.set("rentals",rentals);c.rented=true;alertLog("Rental "+no+": "+c.plate+" to "+cl.name+" — insurance valid "+fmt(st,"en")+" to "+fmt(en,"en"));renderPay();$("rin").value="";$("rs").value=localISO(new Date())};
+ store.set("rentals",rentals);c.rented=true;alertLog("Rental "+no+": "+c.plate+" to "+cl.name+" — insurance valid "+fmt(st,"en")+" to "+fmt(en,"en"));renderPay();$("rin").value="";$("rkm").value=ag.km;$("rkr").value=ag.kmrate;$("rs").value=localISO(new Date());openCond(rentals.length-1,"out")};
 window.pay=i=>{rentals[i].paid=true;store.set("rentals",rentals);renderPay()};
-window.ret=i=>{const r=rentals[i];if(!confirm("End this rental now? The insurance cover for "+r.client+" stops immediately."))return;
- const n=new Date(),a=new Date(r.start);r.end=(n<a?a:n).toISOString();r.returned=true;store.set("rentals",rentals);
- const c=cars.find(x=>sameCar(r,x));if(c)c.rented=false;alertLog("Rental "+r.no+" ended — cover for "+r.car+" stopped");renderPay();render()};
-function renderPay(){$("plist").innerHTML=rentals.map((r,i)=>{const cv=cover(r);
-  const dc=r.start?`<div class="row" style="margin:0"><button class="b g" onclick="doc(${i},'contract')">Contract</button><button class="b g" onclick="doc(${i},'insurance')">Insurance</button>${r.returned||cv[0]=="expired"?"":`<button class="b g" onclick="ret(${i})">End rental</button>`}</div><span class="pill ${cv[1]}">${UI[cv[0]]}</span> <span class="pill ${r.sig?"ok":"warn"}">${r.sig?"Contract signed":"Unsigned"}</span>`:'<span class="note">Created before documents existed</span>';
-  return`<tr><td>${esc(r.client)}</td><td>${esc(r.car)}${r.carName?"<br><small>"+esc(r.carName)+"</small>":""}</td><td>${r.start?"<small>"+fmt(r.start,"en")+"<br>→ "+fmt(r.end,"en")+"</small>":"—"}</td><td>${r.total} MAD</td><td>${r.paid?'<span class="pill ok">Paid</span>':`<button class="b g" onclick="pay(${i})">Mark paid</button>`}</td><td>${dc}</td></tr>`}).join("")||'<tr><td colspan="6">No rentals yet.</td></tr>';
- const p=rentals.filter(r=>r.paid).reduce((s,r)=>s+r.total,0),u=rentals.filter(r=>!r.paid).reduce((s,r)=>s+r.total,0);$("tot").textContent="Collected: "+p+" MAD · Outstanding: "+u+" MAD"}
+window.payX=i=>{rentals[i].extraPaid=true;store.set("rentals",rentals);renderPay()};
+window.ret=i=>openCond(i,"in");
+function finishReturn(i){const r=rentals[i],n=new Date(),a=new Date(r.start);r.end=(n<a?a:n).toISOString();r.returned=true;store.set("rentals",rentals);
+ const c=cars.find(x=>sameCar(r,x));if(c)c.rented=false;alertLog("Rental "+r.no+" ended — cover for "+r.car+" stopped"+(r.extra>0?" · extra km due: "+r.extra+" MAD":""));renderPay();render()}
+function renderPay(){$("plist").innerHTML=rentals.map((r,i)=>{const cv=cover(r),o=r.cond&&r.cond.out,cs=o?condStatus(o,"en"):null;
+  const dc=r.start?`<div class="row" style="margin:0"><button class="b g" onclick="doc(${i},'contract')">Contract</button><button class="b g" onclick="doc(${i},'insurance')">Insurance</button><button class="b g" onclick="openCond(${i},'out')">Condition</button>${r.returned||cv[0]=="expired"?"":`<button class="b g" onclick="ret(${i})">End rental</button>`}</div><span class="pill ${cv[1]}">${UI[cv[0]]}</span> <span class="pill ${r.sig?"ok":"warn"}">${r.sig?"Contract signed":"Unsigned"}</span> ${cs?`<span class="pill ${cs.cls}">Car: ${cs.label}</span>`:'<span class="pill warn">No inspection</span>'}${r.kmDriven!=null?`<br><small>${fmtKm(r.kmDriven)} km driven${r.kmExcess>0?` · <b style="color:var(--bad)">${fmtKm(r.kmExcess)} km over</b>`:""}</small>`:""}`:'<span class="note">Created before documents existed</span>';
+  const ex=r.extra>0?`<br><small>+ ${r.extra} MAD extra km</small>`:"",
+   px=r.extra>0?`<br><small>Extra km:</small> ${r.extraPaid?'<span class="pill ok">Paid</span>':`<button class="b g" onclick="payX(${i})">Mark paid</button>`}`:"";
+  return`<tr><td>${esc(r.client)}</td><td>${esc(r.car)}${r.carName?"<br><small>"+esc(r.carName)+"</small>":""}</td><td>${r.start?"<small>"+fmt(r.start,"en")+"<br>→ "+fmt(r.end,"en")+"</small>":"—"}</td><td>${r.total} MAD${ex}</td><td>${r.paid?'<span class="pill ok">Paid</span>':`<button class="b g" onclick="pay(${i})">Mark paid</button>`}${px}</td><td>${dc}</td></tr>`}).join("")||'<tr><td colspan="6">No rentals yet.</td></tr>';
+ const p=rentals.reduce((s,r)=>s+(r.paid?r.total:0)+(r.extra>0&&r.extraPaid?r.extra:0),0),u=rentals.reduce((s,r)=>s+(r.paid?0:r.total)+(r.extra>0&&!r.extraPaid?r.extra:0),0);$("tot").textContent="Collected: "+p+" MAD · Outstanding: "+u+" MAD"}
 setInterval(()=>{if($("pay").classList.contains("on"))renderPay()},30000);
 
 // Document texts
@@ -879,7 +911,7 @@ en:{ct:"Car rental contract",ci:"Car rental insurance certificate",no:"Contract 
  st:{valid:"VALID",soon:"NOT YET VALID",expired:"EXPIRED",ended:"ENDED — CAR RETURNED",cancel:"CANCELLED"},
  cl:(a,r)=>[`The renter declares holding a valid driving licence and is the only authorised driver. Any other driver must be approved in writing by the agency.`,
   `The vehicle is delivered in good working order and must be returned to the agency, in the same condition and with the same fuel level, at the end of the rental period. A late return is charged at the daily rate for each started day.`,
-  `Mileage allowance: ${a.km} km per day. Extra kilometres are charged as agreed with the agency.`,
+  kmClause(a,r,"en"),
   `Insurance: the vehicle is covered by insurance certificate no. ${r.cno}, issued in the renter's name and valid only from the start to the end of the rental period above. Cover ends automatically at the end date and time, or earlier if the vehicle is returned. The renter is liable up to an excess of ${a.excess} MAD per claim.`,
   `There is no cover, and the renter is fully liable, if the vehicle is driven by an unauthorised person, under the influence of alcohol or drugs, in races or off-road, for any criminal purpose, or outside Morocco without the agency's written consent.`,
   `In case of accident, theft or breakdown the renter must inform the agency and the police immediately, must not admit liability, and must complete an accident report.`,
@@ -897,7 +929,7 @@ fr:{ct:"Contrat de location de voiture",ci:"Attestation d'assurance — location
  st:{valid:"VALIDE",soon:"PAS ENCORE VALIDE",expired:"EXPIRÉE",ended:"TERMINÉE — VÉHICULE RESTITUÉ",cancel:"ANNULÉE"},
  cl:(a,r)=>[`Le locataire déclare être titulaire d'un permis de conduire valide et être le seul conducteur autorisé. Tout autre conducteur doit être agréé par écrit par l'agence.`,
   `Le véhicule est remis en bon état de marche et doit être restitué à l'agence, dans le même état et avec le même niveau de carburant, à la fin de la période de location. Tout retard est facturé au prix journalier pour chaque jour entamé.`,
-  `Kilométrage inclus : ${a.km} km par jour. Les kilomètres supplémentaires sont facturés selon l'accord avec l'agence.`,
+  kmClause(a,r,"fr"),
   `Assurance : le véhicule est couvert par l'attestation d'assurance n° ${r.cno}, établie au nom du locataire et valable uniquement du début à la fin de la période de location ci-dessus. La garantie prend fin automatiquement à la date et l'heure de fin, ou plus tôt si le véhicule est restitué. Le locataire reste redevable d'une franchise de ${a.excess} MAD par sinistre.`,
   `Il n'y a aucune garantie, et le locataire est entièrement responsable, si le véhicule est conduit par une personne non autorisée, sous l'emprise de l'alcool ou de stupéfiants, en compétition ou hors route, à des fins criminelles, ou hors du Maroc sans l'accord écrit de l'agence.`,
   `En cas d'accident, de vol ou de panne, le locataire doit prévenir immédiatement l'agence et la police, ne pas reconnaître sa responsabilité et remplir un constat.`,
@@ -974,7 +1006,9 @@ function sha256(m){const rr=(n,x)=>(x>>>n)|(x<<(32-n)),by=Array.from(new TextEnc
 const AGof=r=>Object.assign({},ag,r.ag||{});
 const grp=t=>t.match(/.{1,4}/g).join("-");
 // Contract fingerprint: ties the signature to the booked data (not changed by an early return)
-const chash=r=>sha256(["CT",r.no,(r.cl||{}).id,r.car,r.start,r.bookedEnd||r.end,r.total].join("|").toUpperCase()).slice(0,16).toUpperCase();
+const chash=(r,v)=>{const b=["CT",r.no,(r.cl||{}).id,r.car,r.start,r.bookedEnd||r.end,r.total];
+ if(v==2){const o=(r.cond||{}).out,k=kmT(r,AGof(r));b[0]="CT2";b.push(k.day,k.rate,o?[o.km,o.fuel,o.dmg.map(d=>d.z+d.t+d.s).join(",")].join("/"):"-")}
+ return sha256(b.join("|").toUpperCase()).slice(0,16).toUpperCase()};
 // Certificate token: also mixes in a secret key that is never printed
 const tok=r=>sha256([r.cno,r.client,(r.cl||{}).id,r.car,r.start,r.bookedEnd||r.end,AGof(r).pol,brand.key].join("|").toUpperCase()).slice(0,32).toUpperCase();
 
@@ -985,11 +1019,11 @@ function hdr(r,t,L,a,title,n,tag){const lg=brand.logo?`<img class="lg" src="${br
  return`<div class="dh"><div style="display:flex;align-items:center;gap:12px">${lg}<div><b style="font-size:15px">${esc(a.name||"Agency name")}</b><br>${esc(a.addr)}<br>${esc(a.phone)}</div></div><div style="text-align:right"><h3>${title}</h3>${n}<br>${t.issued} ${fmt(r.created||r.start,L)}${tag?`<div class="cpl">${tag}</div>`:""}</div></div>`}
 const perRows=(t,r,L)=>[[t.from,fmt(r.start,L)],[t.to,fmt(r.end,L)]].concat(r.returned?[]:[[t.dur,r.days+" "+t.d]]);
 const clOf=r=>r.cl||{name:r.client,id:"",lic:"",phone:""};
-function contractHTML(r,L,copy){const t=DT[L],a=AGof(r),c=clOf(r),sg=r.sig,changed=sg&&sg.hash!=chash(r),
+function contractHTML(r,L,copy){const t=DT[L],a=AGof(r),c=clOf(r),sg=r.sig,changed=sg&&sg.hash!=chash(r,sg.v||1),
  cls={admin:"pr",client:"py",extra:"pw"}[copy],tag={admin:t.cpA,client:t.cpC,extra:t.cpX}[copy];
  return`<div class="paper ${cls}${L=="fa"?" fa":""}">${brand.logo?`<img class="bgl logo-wm" src="${brand.logo}" alt="">`:""}`+hdr(r,t,L,a,t.ct,t.no+" <b>"+esc(r.no)+"</b>",tag)+
  two2(t.lessor,[[t.name,a.name],["",a.addr],[t.ph,a.phone]],t.renter,[[t.name,c.name],[t.idn,c.id],[t.lic,c.lic],[t.ph,c.phone]])+
- two2(t.veh,[[t.model,r.carName],[t.plate,r.car],[t.chassis,(r.veh||{}).chassis]],t.per,perRows(t,r,L))+
+ two2(t.veh,[[t.model,r.carName],[t.plate,r.car],[t.chassis,(r.veh||{}).chassis]],t.per,perRows(t,r,L))+condBlock(r,L)+
  `<h4>${t.price}</h4>`+kvT([[t.rate,r.rate+" MAD"],[t.total,r.total+" MAD ("+(r.paid?t.paid:t.pend)+")"],[t.dep,a.dep+" MAD"]])+
  `<h4>${t.terms}</h4><ol>${t.cl(a,r).map(x=>`<li>${esc(x)}</li>`).join("")}</ol>`+
  `<div class="sg"><div class="sb"><div class="si">${sg?`<img src="${sg.img}" alt="">`:""}</div><div class="sl">${t.sig1}<br>${esc(c.name)}<br><small>${sg?t.signedOn+" "+fmt(sg.at,L):`<span style="color:#a00">${t.unsigned}</span>`}</small></div></div>`+
@@ -1027,20 +1061,20 @@ function certHTML(r,L){const t=DT[L],a=AGof(r),c=clOf(r),v=r.veh||{},cv=cover(r)
  `<p class="foot">${esc(t.foot(a,issued))}</p>${stub}<div class="mc">${mc}</div></div>`}
 let curDoc=null;
 function drawDoc(){const r=rentals[curDoc.i],L=$("dl").value;let h;
- if(curDoc.type=="insurance")h=certHTML(r,L);else{const v=$("dc").value;h=(v=="all"?["admin","client","extra"]:[v]).map(k=>contractHTML(r,L,k)).join("")}
+ if(curDoc.type=="insurance")h=certHTML(r,L);else if(curDoc.type=="condition")h=condDocHTML(r,L);else{const v=$("dc").value;h=(v=="all"?["admin","client","extra"]:[v]).map(k=>contractHTML(r,L,k)).join("")}
  $("docv").innerHTML=h;$("bsign").textContent=r.sig?"✍ Re-sign":"✍ Client signature";
  document.querySelectorAll("#docv .qr").forEach(el=>{if(window.QRCode){try{new QRCode(el,{text:el.dataset.t,width:104,height:104,colorDark:"#000000",colorLight:"#ffffff",correctLevel:QRCode.CorrectLevel.M});return}catch(e){}}el.textContent=el.dataset.t})}
 window.doc=(i,type)=>{curDoc={i,type};const c=type=="contract";$("cpw").hidden=!c;$("bsign").hidden=!c;$("signp").hidden=true;$("docm").hidden=false;$("docm").scrollTop=0;drawDoc()};
 $("dl").onchange=drawDoc;$("dc").onchange=drawDoc;
 $("dclose").onclick=()=>{$("docm").hidden=true;$("signp").hidden=true};
 $("dprint").onclick=()=>{drawDoc();const r=rentals[curDoc.i],t=document.title;document.title=(curDoc.type=="insurance"?r.cno:r.no)+" — "+r.client;window.print();document.title=t};
-document.addEventListener("keydown",e=>{if(e.key=="Escape"){$("docm").hidden=true;$("signp").hidden=true}});
+document.addEventListener("keydown",e=>{if(e.key=="Escape"){if(!$("docm").hidden){$("docm").hidden=true;$("signp").hidden=true}else $("condm").hidden=true}});
 // Online signing of the contract
 $("bsign").onclick=()=>{const r=rentals[curDoc.i];if(r.sig&&!confirm("This contract is already signed. Remove that signature and sign again?"))return;
  padC.clear();$("signok").checked=false;$("signn").textContent=clOf(r).name;$("signp").hidden=false;$("signp").scrollIntoView({block:"nearest"})};
 $("sgcl").onclick=()=>padC.clear();$("sgx").onclick=()=>{$("signp").hidden=true};
 $("sgo").onclick=()=>{const r=rentals[curDoc.i];if(!padC.has){alert("The client must sign in the box first.");return}if(!$("signok").checked){alert("Please tick the box to accept the contract terms.");return}
- r.sig={img:padC.data(),at:new Date().toISOString(),hash:chash(r)};store.set("rentals",rentals);$("signp").hidden=true;alertLog("Contract "+r.no+" signed on screen by "+r.client);drawDoc();renderPay()};
+ r.sig={img:padC.data(),at:new Date().toISOString(),hash:chash(r,2),v:2};store.set("rentals",rentals);$("signp").hidden=true;alertLog("Contract "+r.no+" signed on screen by "+r.client);drawDoc();renderPay()};
 // Verify a certificate (by number, token, or QR text)
 $("vgo").onclick=()=>{const raw=$("vq").value.trim(),R=$("vres");if(!raw){R.innerHTML="";return}
  const parts=raw.split("|"),isQR=parts[0]=="FLEETDESK"&&parts.length>=7,key=(isQR?parts[1]:raw).toUpperCase().replace(/\s/g,""),given=(isQR?parts[parts.length-1]:raw).toUpperCase().replace(/[^0-9A-F]/g,"");
@@ -1052,6 +1086,118 @@ $("vgo").onclick=()=>{const raw=$("vq").value.trim(),R=$("vres");if(!raw){R.inne
   `<b>${esc(r.cno)}</b> <span class="pill ${cv[1]}">${UI[cv[0]]}</span> ${tokOK===true?'<span class="pill ok">Token matches</span>':bad?'<span class="pill bad">TOKEN MISMATCH — altered or forged</span>':'<span class="pill off">Token not checked</span>'}<br>`+
   `Holder: <b>${esc(c.name)}</b> (${esc(c.id)})<br>Car: ${esc(r.carName||"")} <b>${esc(r.car)}</b><br>Period: ${fmt(r.start,"en")} → ${fmt(r.end,"en")}<br>Contract: ${esc(r.no)} · ${r.sig?"signed on screen":"not signed"}<br>`+
   `<small>Expected token: <code>${grp(exp)}</code></small></div>`};
+
+// ================= Vehicle condition (état des lieux) & mileage =================
+const lg2=L=>L=="fa"?"fr":L;
+const ZONES=[
+ {id:"fb",en:"Front bumper",fr:"Pare-chocs avant",r:[50,8,100,24]},{id:"hd",en:"Hood",fr:"Capot",r:[56,34,88,64]},
+ {id:"ws",en:"Windscreen",fr:"Pare-brise",r:[60,100,80,34]},{id:"ro",en:"Roof",fr:"Toit",r:[62,136,76,100]},
+ {id:"rw",en:"Rear window",fr:"Lunette arrière",r:[60,238,80,30]},{id:"tk",en:"Trunk / tailgate",fr:"Coffre / hayon",r:[56,270,88,60]},
+ {id:"rb",en:"Rear bumper",fr:"Pare-chocs arrière",r:[50,332,100,24]},
+ {id:"l1",en:"Left front wing",fr:"Aile avant gauche",r:[26,38,28,60]},{id:"l2",en:"Left front door",fr:"Porte avant gauche",r:[26,100,28,66]},
+ {id:"l3",en:"Left rear door",fr:"Porte arrière gauche",r:[26,168,28,66]},{id:"l4",en:"Left rear wing",fr:"Aile arrière gauche",r:[26,236,28,94]},
+ {id:"r1",en:"Right front wing",fr:"Aile avant droite",r:[146,38,28,60]},{id:"r2",en:"Right front door",fr:"Porte avant droite",r:[146,100,28,66]},
+ {id:"r3",en:"Right rear door",fr:"Porte arrière droite",r:[146,168,28,66]},{id:"r4",en:"Right rear wing",fr:"Aile arrière droite",r:[146,236,28,94]},
+ {id:"ml",en:"Left mirror",fr:"Rétroviseur gauche",r:[8,104,14,20]},{id:"mr",en:"Right mirror",fr:"Rétroviseur droit",r:[178,104,14,20]},
+ {id:"w1",en:"Front left wheel",fr:"Roue avant gauche",r:[6,44,14,36]},{id:"w2",en:"Front right wheel",fr:"Roue avant droite",r:[180,44,14,36]},
+ {id:"w3",en:"Rear left wheel",fr:"Roue arrière gauche",r:[6,266,14,36]},{id:"w4",en:"Rear right wheel",fr:"Roue arrière droite",r:[180,266,14,36]}];
+const DTY={sc:{en:"Scratch",fr:"Rayure"},dn:{en:"Dent",fr:"Bosse"},ck:{en:"Crack / chip",fr:"Fissure / impact"},br:{en:"Broken",fr:"Cassé"},pt:{en:"Paint damage",fr:"Peinture abîmée"},ms:{en:"Missing part",fr:"Pièce manquante"}};
+const CD={
+ en:{title:"Vehicle condition report",condh:"Vehicle condition at pick-up",odo:"Odometer",fuel:"Fuel level",cond:"Overall condition",dmgs:"Damages",nodmg:"no visible damage",dmgSg:"damage",dmgPl:"damages",notrec:"Condition not recorded yet",
+  lv:{ex:"Excellent",go:"Good",fa:"Fair",po:"Poor"},sev:{1:"Minor",2:"Moderate",3:"Severe"},out:"At pick-up",inn:"At return",newd:"NEW",mileage:"Mileage",kmOut:"Odometer at pick-up",kmIn:"Odometer at return",driven:"Distance driven",allowed:"Allowed",excess:"Excess distance",rate:"Price per extra km",charge:"Extra km charge",unlim:"Unlimited mileage",perday:"km per day",none:"None",
+  fuelL:{f4:"Full",f3:"3/4",f2:"1/2",f1:"1/4",f0:"Empty"},sigC:"Renter signature",sigA:"For the agency",notes:"Notes",pending:"Return inspection not done yet"},
+ fr:{title:"État des lieux du véhicule",condh:"État du véhicule au départ",odo:"Kilométrage",fuel:"Niveau de carburant",cond:"État général",dmgs:"Dommages",nodmg:"aucun dommage visible",dmgSg:"dommage",dmgPl:"dommages",notrec:"État non encore enregistré",
+  lv:{ex:"Excellent",go:"Bon",fa:"Moyen",po:"Mauvais"},sev:{1:"Léger",2:"Moyen",3:"Important"},out:"Au départ",inn:"Au retour",newd:"NOUVEAU",mileage:"Kilométrage",kmOut:"Compteur au départ",kmIn:"Compteur au retour",driven:"Distance parcourue",allowed:"Autorisé",excess:"Kilomètres en excès",rate:"Prix par km supplémentaire",charge:"Supplément kilométrique",unlim:"Kilométrage illimité",perday:"km par jour",none:"Aucun",
+  fuelL:{f4:"Plein",f3:"3/4",f2:"1/2",f1:"1/4",f0:"Vide"},sigC:"Signature du locataire",sigA:"Pour l'agence",notes:"Remarques",pending:"Inspection de retour non effectuée"}};
+const fmtKm=n=>n===""||n==null||isNaN(n)?"—":Number(n).toLocaleString("en-US");
+const zn=id=>ZONES.find(z=>z.id==id)||{en:id,fr:id};
+const dmgText=(d,L)=>`${zn(d.z)[L]} — ${(DTY[d.t]||{en:d.t,fr:d.t})[L]} (${CD[L].sev[d.s].toLowerCase()})${d.n?": "+d.n:""}`;
+// Overall condition is worked out from the selected damages
+function condStatus(c,L){const k=CD[L],d=(c&&c.dmg)||[],n=d.length,mx=n?Math.max(...d.map(x=>x.s)):0;
+ const lv=!n?"ex":mx>=3?"po":(mx==2||n>=4)?"fa":"go",cnt=[1,2,3].map(s=>d.filter(x=>x.s==s).length),
+  parts=[1,2,3].filter(s=>cnt[s-1]).map(s=>cnt[s-1]+" "+k.sev[s].toLowerCase());
+ return{lv,label:k.lv[lv],cls:{ex:"ok",go:"ok",fa:"warn",po:"bad"}[lv],line:k.lv[lv]+(n?" — "+n+" "+(n>1?k.dmgPl:k.dmgSg)+" ("+parts.join(", ")+")":" — "+k.nodmg)}}
+function kmT(r,a){const day=r.kmDay!==undefined?+r.kmDay:+((a&&a.km)||0),rate=r.kmRate!==undefined?+r.kmRate:+((a&&a.kmrate)||0);return{day,rate,tot:day*(r.days||0)}}
+function kmClause(a,r,L){const k=kmT(r,a);if(!k.day)return L=="fr"?"Kilométrage illimité.":"Mileage is unlimited.";
+ return L=="fr"?`Kilométrage inclus : ${k.day} km par jour (${k.tot} km pour cette location). Chaque kilomètre supplémentaire est facturé ${k.rate} MAD, payable au retour du véhicule.`:`Mileage allowance: ${k.day} km per day (${k.tot} km for this rental). Each extra kilometre is charged ${k.rate} MAD and is payable on return.`}
+function kmCalc(r,outKm,inKm,at){const k=kmT(r,AGof(r)),days=Math.max(r.days,Math.ceil(((at?new Date(at):new Date())-new Date(r.start))/864e5-1e-4)),driven=inKm-outKm,allowed=k.day?k.day*days:null,excess=k.day?Math.max(0,driven-allowed):0;
+ return{day:k.day,rate:k.rate,days,driven,allowed,excess,charge:Math.round(excess*k.rate*100)/100}}
+function carSVG(dm,o={}){const sev={};dm.forEach(d=>{sev[d.z]=Math.max(sev[d.z]||0,d.s)});const col=[null,"#F5C518","#FF8A00","#D32F2F"];
+ const zs=ZONES.map(Z=>{const[x,y,w,h]=Z.r,glass=Z.id=="ws"||Z.id=="rw",f=sev[Z.id]?col[sev[Z.id]]:glass?"#dbe9f4":(o.ia?"var(--bg)":"#fff"),sel=o.sel==Z.id;
+  return`<g class="zn"${o.ia?` data-z="${Z.id}" tabindex="0" role="button" aria-label="${esc(Z.en)}"`:""}><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="${f}" stroke="${sel?"#0E6BA8":"#555"}" stroke-width="${sel?3:1}"/><title>${esc(Z.en)}</title></g>`}).join("");
+ const cnt={},pins=dm.map((d,i)=>{const Z=ZONES.find(q=>q.id==d.z);if(!Z)return"";const n=cnt[d.z]=(cnt[d.z]||0)+1,cx=Z.r[0]+Z.r[2]/2+(n-1)*11,cy=Z.r[1]+Z.r[3]/2;
+  return`<g pointer-events="none"><circle cx="${cx}" cy="${cy}" r="8" fill="#12202E" stroke="#fff" stroke-width="1.2"/><text x="${cx}" y="${cy+3.5}" text-anchor="middle" font-size="10" font-weight="700" fill="#fff" font-family="Arial">${i+1}</text></g>`}).join("");
+ return`<svg class="cmcar" viewBox="0 -14 200 392" role="img" aria-label="Car top view with damage positions"><text x="100" y="-3" text-anchor="middle" font-size="9" fill="#555" font-family="Arial">▲ FRONT</text><rect x="18" y="2" width="164" height="360" rx="46" fill="none" stroke="#777" stroke-width="1.5"/>${zs}${pins}<text x="100" y="375" text-anchor="middle" font-size="9" fill="#555" font-family="Arial">REAR</text></svg>`}
+// ---- the condition window ----
+let cm=null;
+const cpy=a=>(a||[]).map(d=>Object.assign({},d));
+function openCond(i,tab){const r=rentals[i];r.cond=r.cond||{};let src=r.cond[tab];
+ if(!src)src=tab=="in"?{km:"",fuel:"f4",dmg:cpy(r.cond.out&&r.cond.out.dmg).map(d=>(d.old=true,d)),note:"",none:!!(r.cond.out&&r.cond.out.none)}:{km:"",fuel:"f4",dmg:[],note:"",none:false};
+ cm={i,tab,w:{km:src.km,fuel:src.fuel,dmg:cpy(src.dmg),note:src.note||"",none:!!src.none}};
+ $("cm_km").value=cm.w.km;$("cm_fuel").value=cm.w.fuel;$("cm_note").value=cm.w.note;
+ const k=kmT(r,AGof(r));$("cm_kmday").value=k.day;$("cm_kmrate").value=k.rate;
+ $("condm").hidden=false;$("condm").scrollTop=0;renderCond()}
+window.openCond=openCond;
+function readCm(){const w=cm.w;w.km=$("cm_km").value===""?"":+$("cm_km").value;w.fuel=$("cm_fuel").value;w.note=$("cm_note").value.trim();return w}
+function renderCond(){const r=rentals[cm.i],w=readCm(),isIn=cm.tab=="in",o=r.cond&&r.cond.out,st=condStatus(w,"en");
+ $("cmt").textContent=r.car+(r.carName?" · "+r.carName:"")+" — "+clOf(r).name;
+ $("cm_tab_out").className="b"+(isIn?" g":"");$("cm_tab_in").className="b"+(isIn?"":" g");
+ $("cm_allow").hidden=isIn;$("cm_done").hidden=!isIn||!!r.returned;$("cm_skip").hidden=!isIn||!!r.returned;
+ $("cm_save").textContent=isIn?"Save return inspection":"Save pick-up inspection";
+ $("cmcarw").innerHTML=carSVG(w.dmg,{ia:true,sel:$("cm_z").value});
+ $("cm_none").checked=w.none&&!w.dmg.length;$("cm_none").disabled=w.dmg.length>0;
+ $("cm_list").innerHTML=w.dmg.map((d,i)=>`<li>${esc(dmgText(d,"en"))}${isIn&&d.old?' <small>(existing at pick-up)</small>':isIn?' <b style="color:var(--bad)">NEW</b>':""} ${d.old?"":`<button class="b g" style="padding:2px 8px" onclick="cmDel(${i})">Remove</button>`}</li>`).join("")||'<li style="list-style:none;color:var(--mut)">No damage added yet</li>';
+ // automatic full status
+ const k=kmT(r,AGof(r)),fuel=CD.en.fuelL[w.fuel],days=r.days;
+ let ms="";if(isIn){if(!o)ms='<div class="kmbox warn">No pick-up odometer was recorded, so the mileage cannot be calculated.</div>';
+  else if(w.km===""||isNaN(w.km))ms='<div class="kmbox">Enter the return odometer to calculate the mileage.</div>';
+  else if(w.km<o.km)ms='<div class="kmbox bad">The return odometer is lower than the pick-up odometer ('+fmtKm(o.km)+' km).</div>';
+  else{const K=kmCalc(r,o.km,w.km,null);ms=`<div class="kmbox ${K.charge>0?"bad":""}"><b>Mileage</b><br>Pick-up ${fmtKm(o.km)} km → return ${fmtKm(w.km)} km = <b>${fmtKm(K.driven)} km driven</b><br>`+(K.day?`Allowed: ${K.day} km/day × ${K.days} day(s) = ${fmtKm(K.allowed)} km<br>`+(K.excess>0?`Excess: <b>${fmtKm(K.excess)} km</b> × ${K.rate} MAD/km = <b>${K.charge} MAD to pay</b>`:`Within the allowance — no extra charge`):`Unlimited mileage — no extra charge`)+`</div>`}}
+ else ms=`<div class="kmbox">${k.day?`Allowance: <b>${k.day} km/day × ${days} day(s) = ${fmtKm(k.day*days)} km</b>. Each extra km costs <b>${k.rate} MAD</b>.`:"Unlimited mileage."}</div>`;
+ $("cm_mile").innerHTML=ms;
+ $("cm_status").innerHTML=`<span class="pill ${st.cls}">${st.label}</span> ${esc(st.line)}<br>Odometer: <b>${fmtKm(w.km)} km</b> · Fuel: <b>${fuel}</b>`+(w.dmg.length?"":"")+(isIn&&o?`<br>Pick-up condition: ${esc(condStatus(o,"en").line)}`:"")}
+window.cmDel=i=>{cm.w.dmg.splice(i,1);renderCond()};
+$("cm_add").onclick=()=>{readCm();cm.w.dmg.push({z:$("cm_z").value,t:$("cm_t").value,s:+$("cm_s").value,n:$("cm_n").value.trim(),old:false});$("cm_n").value="";cm.w.none=false;renderCond()};
+$("cm_none").onchange=e=>{cm.w.none=e.target.checked;renderCond()};
+["cm_km","cm_fuel","cm_note","cm_z"].forEach(id=>{$(id).oninput=renderCond;$(id).onchange=renderCond});
+$("cmcarw").onclick=e=>{const g=e.target.closest&&e.target.closest("[data-z]");if(g){$("cm_z").value=g.dataset.z;renderCond()}};
+$("cmcarw").onkeydown=e=>{if(e.key=="Enter"||e.key==" "){const g=e.target.closest&&e.target.closest("[data-z]");if(g){e.preventDefault();$("cm_z").value=g.dataset.z;renderCond()}}};
+$("cm_tab_out").onclick=()=>openCond(cm.i,"out");$("cm_tab_in").onclick=()=>openCond(cm.i,"in");
+$("cm_close").onclick=()=>{$("condm").hidden=true};
+$("cm_rep").onclick=()=>doc(cm.i,"condition");
+function cmValidate(){const r=rentals[cm.i],w=readCm();
+ if(w.km===""||!(w.km>=0)){alert("Enter the odometer reading (km).");return null}
+ if(!w.dmg.length&&!w.none){alert("Select the damages or scratches on the diagram, or tick \"No visible damage\".");return null}
+ if(cm.tab=="in"&&r.cond.out&&w.km<r.cond.out.km){alert("The return odometer can't be lower than the pick-up odometer ("+fmtKm(r.cond.out.km)+" km).");return null}
+ return w}
+function saveSide(w){const r=rentals[cm.i];
+ if(cm.tab=="out"){const kd=$("cm_kmday").value,kr=$("cm_kmrate").value,k0=kmT(r,AGof(r));r.kmDay=kd===""?k0.day:Math.max(0,+kd);r.kmRate=kr===""?k0.rate:Math.max(0,+kr)}
+ r.cond[cm.tab]=Object.assign({},w,{none:w.none&&!w.dmg.length,at:new Date().toISOString()})}
+$("cm_save").onclick=()=>{const w=cmValidate();if(!w)return;saveSide(w);store.set("rentals",rentals);alertLog("Condition ("+(cm.tab=="out"?"pick-up":"return")+") saved for "+rentals[cm.i].car);$("condm").hidden=true;renderPay()};
+$("cm_done").onclick=()=>{const w=cmValidate();if(!w)return;const r=rentals[cm.i],o=r.cond.out,at=new Date().toISOString();let K=null;
+ if(o){K=kmCalc(r,o.km,w.km,at);if(!confirm("Driven "+fmtKm(K.driven)+" km"+(K.day?", allowed "+fmtKm(K.allowed)+" km → "+(K.excess>0?"excess "+fmtKm(K.excess)+" km × "+K.rate+" MAD = "+K.charge+" MAD to collect.":"no extra charge."):" (unlimited)")+"\n\nEnd the rental now? The insurance cover stops immediately."))return}
+ else if(!confirm("No pick-up odometer was recorded, so no mileage charge can be calculated.\n\nEnd the rental now? The insurance cover stops immediately."))return;
+ saveSide(w);r.cond.in.at=at;if(K){r.kmDriven=K.driven;r.kmAllowed=K.allowed;r.kmExcess=K.excess;r.extra=K.charge;r.extraPaid=K.charge<=0}
+ const i=cm.i;$("condm").hidden=true;finishReturn(i)};
+$("cm_skip").onclick=()=>{if(!confirm("End this rental without a return inspection? The insurance cover stops immediately."))return;const i=cm.i;$("condm").hidden=true;finishReturn(i)};
+// dropdowns
+$("cm_z").innerHTML=ZONES.map(z=>`<option value="${z.id}">${z.en}</option>`).join("");
+$("cm_t").innerHTML=Object.keys(DTY).map(k=>`<option value="${k}">${DTY[k].en}</option>`).join("");
+$("cm_s").innerHTML=[1,2,3].map(s=>`<option value="${s}">${CD.en.sev[s]}</option>`).join("");
+$("cm_fuel").innerHTML=Object.keys(CD.en.fuelL).map(k=>`<option value="${k}">${CD.en.fuelL[k]}</option>`).join("");
+// ---- contract section + printable condition report ----
+function condBlock(r,L){const k=CD[lg2(L)],l=lg2(L),o=r.cond&&r.cond.out;if(!o)return`<h4>${k.condh}</h4>`+kvT([[k.cond,k.notrec]]);
+ const ds=o.dmg.map((d,i)=>(i+1)+". "+dmgText(d,l)),shown=ds.slice(0,5).join(" · ")+(ds.length>5?" … +"+(ds.length-5):"");
+ return`<h4>${k.condh}</h4>`+kvT([[k.odo,fmtKm(o.km)+" km"],[k.fuel,k.fuelL[o.fuel]],[k.cond,condStatus(o,l).line],[k.dmgs,ds.length?shown:k.none]])}
+function condDocHTML(r,L){const l=lg2(L),k=CD[l],t=DT[L],a=AGof(r),c=clOf(r),o=(r.cond||{}).out,n=(r.cond||{}).in;
+ const side=(h,s,cmp)=>`<div><h4>${h}</h4>`+(s?carSVG(s.dmg,{})+kvT([[k.odo,fmtKm(s.km)+" km"],[k.fuel,k.fuelL[s.fuel]],[k.cond,condStatus(s,l).line]])+
+  `<ol class="dl">${s.dmg.map(d=>`<li>${esc(dmgText(d,l))}${cmp&&d.old===false?` <b class="nw">${k.newd}</b>`:""}</li>`).join("")||`<li style="list-style:none">${k.none}</li>`}</ol>${s.note?`<p class="foot">${esc(s.note)}</p>`:""}`:`<p class="foot">${cmp?k.pending:k.notrec}</p>`)+`</div>`;
+ const km=kmT(r,a);let rows=[[k.allowed,km.day?km.day+" "+k.perday+" × "+r.days+" = "+fmtKm(km.tot)+" km":k.unlim],[k.rate,km.rate+" MAD"]];
+ if(o&&n){const K=kmCalc(r,o.km,n.km,n.at);rows=[[k.kmOut,fmtKm(o.km)+" km"],[k.kmIn,fmtKm(n.km)+" km"],[k.driven,fmtKm(K.driven)+" km"]].concat(rows,K.day?[[k.excess,fmtKm(K.excess)+" km"],[k.charge,K.charge+" MAD"]]:[])}
+ return`<div class="paper pw cond${L=="fa"?" fa":""}">${brand.logo?`<img class="bgl logo-wm" src="${brand.logo}" alt="">`:""}`+hdr(r,t,L,a,k.title,t.no+" <b>"+esc(r.no)+"</b>","")+
+ two2(t.veh,[[t.model,r.carName],[t.plate,r.car],[t.chassis,(r.veh||{}).chassis]],t.per,perRows(t,r,L))+
+ `<div class="two">${side(k.out,o,false)}${side(k.inn,n,true)}</div><h4>${k.mileage}</h4>${kvT(rows)}`+
+ `<div class="sg"><div class="sb"><div class="si"></div><div class="sl">${k.sigC}<br>${esc(c.name)}</div></div><div class="sb"><div class="si">${brand.sig?`<img src="${brand.sig}" alt="">`:""}${brand.stamp?`<img class="stp" src="${brand.stamp}" alt="">`:""}</div><div class="sl">${k.sigA}<br>${esc(brand.agent||a.name||"")}</div></div></div></div>`}
 
 // Firebase sync (same project as the visa platform)
 firebase.initializeApp({apiKey:"AIzaSyDnp4fC2_cEw04ydtWOwYgVzRUsqScufFs",authDomain:"cars-website-558c0.firebaseapp.com",projectId:"cars-website-558c0",storageBucket:"cars-website-558c0.firebasestorage.app",messagingSenderId:"142475379783",appId:"1:142475379783:web:2849d07fb6eb8da4715d62"});
