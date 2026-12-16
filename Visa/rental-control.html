@@ -423,7 +423,7 @@ async function loadElev(){const N=20,R=2300;
   G.el={N,R,v};G.elS="real elevation (Open-Meteo)"}
  catch(e){G.el=null;if(G.src.startsWith("built-in")){G.syn=1;G.elS="synthetic hills (offline demo)"}else G.elS="flat (elevation service unreachable)"}
  G.segs.forEach(s=>delete s._g);setSim(simInfo());alertLog("Terrain: "+G.elS+(G.el?" · relief "+Math.round(Math.max(...G.el.v)-Math.min(...G.el.v))+" m":""))}
-function simInfo(){const k=a=>G.ctl.filter(n=>n.ctl==a).length;return "Roads: "+G.src+" · "+G.und.length+" segments · "+ambient.length+" vehicles · "+k("signal")+" traffic lights · "+k("stop")+" stop signs · "+k("yield")+" give-way · "+k("crossing")+" crossings · "+peds.length+" pedestrians · "+(G.bb?G.bn+" real"+(G.be?" + "+G.be+" estimated":"")+" buildings":"buildings loading…")+" · "+"weather: "+(G.wx?(G.wx.rain?"rain":G.wx.fog?"fog":"clear")+" "+Math.round(G.wx.t)+"°C":"n/a")+" · "+(G.gps?"GPS live (±"+Math.round(G.gps.acc)+" m)":"GPS unavailable, using Casablanca agency")+" · terrain: "+(G.elS||"loading…")}
+function simInfo(){const k=a=>G.ctl.filter(n=>n.ctl==a).length;return "Roads: "+G.src+" · "+G.und.length+" segments · "+ambient.length+" vehicles · "+k("signal")+" traffic lights · "+k("stop")+" stop signs · "+k("yield")+" give-way · "+k("crossing")+" crossings · "+peds.length+" pedestrians · "+(G.bprog?G.bprog+" · ":"")+(G.bb?G.bn+" real"+(G.be?" + "+G.be+" estimated":"")+" buildings":"buildings loading…")+" · "+"weather: "+(G.wx?(G.wx.rain?"rain":G.wx.fog?"fog":"clear")+" "+Math.round(G.wx.t)+"°C":"n/a")+" · "+(G.gps?"GPS live (±"+Math.round(G.gps.acc)+" m)":"GPS unavailable, using Casablanca agency")+" · terrain: "+(G.elS||"loading…")}
 
 // ===== Real buildings, parks and water from OpenStreetMap (3x3 tiles of 600 m) =====
 const PALB=[0xe9e4d8,0xdcd5c4,0xcfc6b0,0xe2d9c8,0xbfb6a5,0xd8d2c7,0xc9bfae,0xeee9df,0xd9c9b0,0xc8d0d4];
@@ -469,10 +469,10 @@ async function loadBuildings(){G.bb=[];G.bn=0;G.be=0;G.ba=0;if(G.bl)G.bl.remove(
  const bbx=(x0,y0,x1,y1)=>(LAT0+y0/MY).toFixed(5)+","+(LNG0+x0/MX).toFixed(5)+","+(LAT0+y1/MY).toFixed(5)+","+(LNG0+x1/MX).toFixed(5);
  let ok=0,nEl=0;
  for(const t of tiles){const x0=t[0]*T-h,y0=t[1]*T-h,B=bbx(x0,y0,x0+T,y0+T);
-  const r=await ovp('[out:json][timeout:45];(way["building"]('+B+');relation["building"]('+B+');way["amenity"~"^(place_of_worship|school|hospital|university|college|marketplace|townhall|library|theatre|cinema|clinic|police|fire_station|bus_station|courthouse|kindergarten)$"]('+B+');way["shop"]('+B+'););out geom qt;',35000);
+  G.bprog="loading tile "+(ok+1)+"/9";setSim(simInfo());const r=await ovp('[out:json][timeout:45];(way["building"]('+B+');relation["building"]('+B+');way["amenity"~"^(place_of_worship|school|hospital|university|college|marketplace|townhall|library|theatre|cinema|clinic|police|fire_station|bus_station|courthouse|kindergarten)$"]('+B+');way["shop"]('+B+'););out geom qt;',35000);
   if(!r)continue;ok++;nEl+=r.elements.length;const c=classify(r.elements);tileCnt[(t[0]+1)+","+(t[1]+1)]=c.b.length;const bt={b:c.b,a:[]};keep.push({bt,est:0});add(bt,0)}
- const B=bbx(-900,-900,900,900),ra=await ovp('[out:json][timeout:45];(way["leisure"~"^(park|garden|playground|pitch)$"]('+B+');way["landuse"~"^(grass|forest|recreation_ground|cemetery|residential|commercial|retail|industrial)$"]('+B+');way["natural"~"^(wood|scrub|grass|water|beach)$"]('+B+');way["waterway"="riverbank"]('+B+');relation["natural"="water"]('+B+');relation["leisure"="park"]('+B+');relation["landuse"~"^(residential|commercial|retail|industrial)$"]('+B+'););out geom qt;',40000);
- let luN=0;if(ra){const c=classify(ra.elements);luN=c.lu.length;const est=estimateBuildings(c.lu,tileCnt),bt={b:est,a:c.a};keep.push({bt,est:1});add(bt,1)}
+ G.bprog="loading parks, water and land use";setSim(simInfo());const B=bbx(-900,-900,900,900),ra=await ovp('[out:json][timeout:45];(way["leisure"~"^(park|garden|playground|pitch)$"]('+B+');way["landuse"~"^(grass|forest|recreation_ground|cemetery|residential|commercial|retail|industrial)$"]('+B+');way["natural"~"^(wood|scrub|grass|water|beach)$"]('+B+');way["waterway"="riverbank"]('+B+');relation["natural"="water"]('+B+');relation["leisure"="park"]('+B+');relation["landuse"~"^(residential|commercial|retail|industrial)$"]('+B+'););out geom qt;',40000);
+ G.bprog="";let luN=0;if(ra){const c=classify(ra.elements);luN=c.lu.length;const est=estimateBuildings(c.lu,tileCnt),bt={b:est,a:c.a};keep.push({bt,est:1});add(bt,1)}
  alertLog("Environment: "+G.bn+" real buildings ("+ok+"/9 tiles, "+nEl+" map objects), "+G.be+" estimated from land-use blocks ("+luN+" blocks), "+G.ba+" parks/water areas"+(G.bn+G.be==0?". Nothing usable was returned for this area, so generated buildings are used.":""));
  if(ok){try{localStorage.setItem(key,JSON.stringify(keep))}catch(e){}}}
 let lastS=performance.now(),lastM=0;
@@ -861,7 +861,9 @@ function realBuildings(){if(!world.built||!G.bb)return;
   for(const b of bt.b){const ar=area(b.p);if(Math.abs(ar)<12)continue;const cw=col(b.c),cr=cw.map(v=>v*.78);walls(b.p,ar>0?1:-1,cw,b.h);for(const hh of b.ho)walls(hh,area(hh)>0?-1:1,cw,b.h);tris(b.p,b.ho,b.h,cr,1)}
   if(!P.length)continue;const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.Float32BufferAttribute(P,3));g.setAttribute("color",new THREE.Float32BufferAttribute(C,3));g.setAttribute("normal",new THREE.Float32BufferAttribute(N,3));
   world.g.add(new THREE.Mesh(g,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})))}
- if(G.bn+G.be>0){if(world.procB)world.procB.visible=false;world.info=G.bn+" real"+(G.be?" + "+G.be+" estimated":"")+" buildings"}}
+ if(G.bn+G.be>0){world.occ=world.occ||new Set();for(const bt of G.bb)for(const b of bt.b){if(b._o)continue;b._o=1;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const v of b.p){x0=Math.min(x0,v[0]);x1=Math.max(x1,v[0]);y0=Math.min(y0,v[1]);y1=Math.max(y1,v[1])}
+   for(let x=Math.floor(x0/5);x<=Math.floor(x1/5)&&x-Math.floor(x0/5)<40;x++)for(let y=Math.floor(y0/5);y<=Math.floor(y1/5)&&y-Math.floor(y0/5)<40;y++)world.occ.add(x+","+y)}
+  clearTimeout(world.rbT);world.rbT=setTimeout(()=>{if(!world.procRebuild)return;const k=world.procRebuild((x,y,r)=>{for(let a=Math.floor((x-r)/5);a<=Math.floor((x+r)/5);a++)for(let b=Math.floor((y-r)/5);b<=Math.floor((y+r)/5);b++)if(world.occ.has(a+","+b))return true;return false});world.info=G.bn+" real"+(G.be?" + "+G.be+" estimated":"")+" + "+k+" generated buildings (where OpenStreetMap has none)"},300)}}
 G.onBld=realBuildings;
 function envUpd(c){const hs=[];for(const a of G.appr){const dx=a.x-c.x,dy=a.y-c.y,d=dx*dx+dy*dy;if(d<120*120)hs.push([d,a.s])}hs.sort((p,q)=>p[0]-q[0]);
  world.heads.forEach((H,i)=>{const e=hs[i];if(!e){H.g.visible=false;return}const s=e[1],st=sigState(s.b,s),d=s.len-s.b.zo-7.5,l=s.w/2+.8;H.g.visible=true;H.g.position.set(s.a.x+s.ux*d+s.rx*l,0,-(s.a.y+s.uy*d+s.ry*l));H.g.rotation.y=Math.atan2(-s.ux,s.uy);
@@ -899,7 +901,7 @@ function buildWorld(){world.built=true;
   const b=[pt(-1,-1,0),pt(1,-1,0),pt(1,1,0),pt(-1,1,0)],t=[pt(-1,-1,h),pt(1,-1,h),pt(1,1,h),pt(-1,1,h)];
   face(t[0],t[1],t[2],t[3],top,0,1,0);
   [[0,1],[1,2],[2,3],[3,0]].forEach(e=>{const a=b[e[0]],bb=b[e[1]],nx=-(bb[2]-a[2]),nz=bb[0]-a[0],l=Math.hypot(nx,nz)||1;face(a,bb,t[e[1]],t[e[0]],col,nx/l,0,nz/l)})}
- let nb=0;
+ let nb=0;const plist=world.plist=[];
  G.und.forEach(u=>{if(u.hw.startsWith("motorway")||u.hw.startsWith("trunk"))return;
   const len=Math.hypot(u.bx-u.ax,u.by-u.ay);if(len<8)return;const ux=(u.bx-u.ax)/len,uy=(u.by-u.ay)/len,nx=-uy,ny=ux;
   for(let t=7;t<len-7;t+=15+Math.random()*7){[-1,1].forEach(sd=>{if(Math.random()<.12)return;
@@ -908,8 +910,8 @@ function buildWorld(){world.built=true;
    if(pts.some(q=>roadC.has(key(Math.round(q[0]/CS),Math.round(q[1]/CS)))||bldC.has(key(Math.round(q[0]/CS),Math.round(q[1]/CS)))))return;
    for(let a=-1;a<=1;a+=.5)for(let b=-1;b<=1;b+=.5)bldC.add(key(Math.round((cx+ux*wd/2*a+nx*dp/2*b)/CS),Math.round((cy+uy*wd/2*a+ny*dp/2*b)/CS)));
    const big=u.hw=="primary"||u.hw=="secondary"||u.hw=="primary_link",fl=big?4+Math.floor(Math.random()*8):2+Math.floor(Math.random()*5);
-   box(cx,-cy,[ux,-uy],wd,dp,fl*3.2,pal[Math.floor(Math.random()*pal.length)]);nb++})}});
- const bm=mkMesh(BP,BC,BN);world.procB=bm;world.g.add(bm);
+   {const colp=pal[Math.floor(Math.random()*pal.length)];plist.push([cx,-cy,[ux,-uy],wd,dp,fl*3.2,colp,cx,cy]);box(cx,-cy,[ux,-uy],wd,dp,fl*3.2,colp)}nb++})}});
+ const bm=mkMesh(BP,BC,BN);world.procB=bm;world.g.add(bm);world.procRebuild=skip=>{BP.length=0;BC.length=0;BN.length=0;let k=0;for(const e of plist){if(skip&&skip(e[7],e[8],Math.max(e[3],e[4])/2))continue;box(e[0],e[1],e[2],e[3],e[4],e[5],e[6]);k++}const m2=mkMesh(BP,BC,BN);if(world.procB){world.g.remove(world.procB);world.procB.geometry.dispose()}world.procB=m2;world.g.add(m2);return k};
  // trees along sidewalks
  const tpos=[];G.und.forEach(u=>{if(u.hw.startsWith("motorway")||u.hw.startsWith("trunk")||tpos.length>2600)return;const len=Math.hypot(u.bx-u.ax,u.by-u.ay),ux=(u.bx-u.ax)/len,uy=(u.by-u.ay)/len;
   for(let t=10;t<len-10;t+=18+Math.random()*10){const sd=Math.random()<.5?-1:1;tpos.push([u.ax+ux*t-uy*sd*(u.w/2+1.2),u.ay+uy*t+ux*sd*(u.w/2+1.2)])}});
