@@ -279,7 +279,7 @@ function status(c){return c.stolen?'<span class="pill bad">Unauthorized</span>':
 // Live map (OpenStreetMap)
 const map=L.map("map").setView(AG,14);
 L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(map);
-L.marker(AG,{icon:L.divIcon({className:"",html:'<div class="ag">Agency</div>',iconSize:[0,0]})}).addTo(map);
+const agMk=L.marker(AG,{icon:L.divIcon({className:"",html:'<div class="ag">Agency</div>',iconSize:[0,0]})}).addTo(map);
 const trail=L.polyline([],{color:"#0E6BA8",weight:4}).addTo(map);
 function ico(c,i){const cl=c.stolen?"bad":c.on?(c.stopping?"warn":""):"off";return L.divIcon({className:"",html:`<div class="pin ${cl}${i==sel?" s":""}">${c.plate} <span style="display:inline-block;transform:rotate(${Math.round(c.h*57.3)}deg)">▲</span></div>`,iconSize:[78,22],iconAnchor:[39,11]})}
 const mk=cars.map((c,i)=>{const m=L.marker([c.lat,c.lng],{icon:ico(c,i)}).addTo(map);m.on("click",()=>pick(i));return m});
@@ -295,7 +295,7 @@ function render(){
 }
 function pick(i){sel=i;focus=null;$("plin").value=cars[i].plate;$("lim").value=cars[i].limit;map.panTo([cars[i].lat,cars[i].lng]);render();if(typeof fillDet==='function')fillDet()}
 // ===== Roads + traffic: real OpenStreetMap roads (Overpass), built-in grid as fallback =====
-const LAT0=AG[0],LNG0=AG[1],MY=111320,MX=111320*Math.cos(AG[0]*Math.PI/180);
+let LAT0=AG[0],LNG0=AG[1],MX=111320*Math.cos(AG[0]*Math.PI/180);const MY=111320;
 const HWT={motorway:[110,15],motorway_link:[60,8],trunk:[70,13],trunk_link:[50,8],primary:[60,12],primary_link:[40,8],secondary:[50,10],secondary_link:[40,7],tertiary:[50,9],tertiary_link:[40,7],unclassified:[40,7],residential:[40,7],living_street:[20,6]};
 const G={nodes:new Map(),segs:[],und:[],ready:false,src:""},sim=cars.slice(),ambient=[];
 const setSim=t=>{$("simst").textContent=t};
@@ -323,34 +323,89 @@ function move(e,dt){if(!e.seg)return;const v=e.speed/3.6,L=2.6+v*.45,t=ahead(e,L
  if(v>.2)e.h+=v*Math.tan(dl)/2.55*dt;e.steer=v>.2?dl*57.3:(e.steer||0)*.9;
  e.x+=v*Math.sin(e.h)*dt;e.y+=v*Math.cos(e.h)*dt;
  let d=(e.x-e.seg.a.x)*e.seg.ux+(e.y-e.seg.a.y)*e.seg.uy;
- while(d>=e.seg.len&&e.plan.length){d-=e.seg.len;const pv=e.seg;e.seg=e.plan.shift();fillPlan(e);if(e.seg.a!==pv.b){const q=lanePt(e.seg,0);e.x=q[0];e.y=q[1];e.h=Math.atan2(e.seg.ux,e.seg.uy);d=0}}
+ while(d>=e.seg.len&&e.plan.length){d-=e.seg.len;const pv=e.seg;if(e.clr&&pv.b===e.clr)e.clr=null;e.seg=e.plan.shift();fillPlan(e);if(e.seg.a!==pv.b){const q=lanePt(e.seg,0);e.x=q[0];e.y=q[1];e.h=Math.atan2(e.seg.ux,e.seg.uy);d=0}}
  e.d=Math.max(0,d);if(!e.amb){e.lat=LAT0+e.y/MY;e.lng=LNG0+e.x/MX}}
 function roadTarget(c){const s=c.seg;if(!s)return 0;const nx=c.plan[0],e=s.len-c.d;
  const cr=nx?s.ux*nx.uy-s.uy*nx.ux:0,dp=nx?s.ux*nx.ux+s.uy*nx.uy:1,ang=Math.abs(Math.atan2(cr,dp));
  if(ang>.45&&e<45){c.autoSig=cr>0?"L":"R";c.sigT=3}else if(c.sigT>0)c.sigT--;
- const lim=s.limit*(c.stolen?1.35:1),vn=ang<.26?lim:ang<.8?22:ang<1.9?12:9;
- let v=Math.min(lim,vn+Math.sqrt(2*2.2*Math.max(0,e-3))*3.6),gap=1e9,ls=0;
+ const g=slopeOf(s),lim=s.limit*(c.stolen?1.35:1)*(g>.04?Math.max(.6,1-(g-.04)*5):1);c._dec=Math.max(1.1,2.2+Math.min(0,g)*8);const vn=ang<.26?lim:ang<.8?22:ang<1.9?12:9;
+ let v=Math.min(lim,vn+Math.sqrt(2*c._dec*Math.max(0,e-3))*3.6),gap=1e9,ls=0;
  for(const o of sim){if(o===c||!o.seg)continue;let g=1e9;if(o.seg===s&&o.d>c.d)g=o.d-c.d;else if(nx&&o.seg===nx)g=e+o.d;if(g<gap){gap=g;ls=o.speed}}
- if(gap<35)v=Math.min(v,Math.max(0,ls*(gap-6)/22));return Math.max(0,v)}
-function ambientTick(){for(const a of ambient){a.target=roadTarget(a);const d=a.target-a.speed;a.brake=d<-3?1:0;a.speed=Math.max(0,a.speed+Math.sign(d)*Math.min(Math.abs(d),d<0?10:5))}}
+ if(gap<35)v=Math.min(v,Math.max(0,ls*(gap-6)/22));v=Math.min(v,ctlLimit(c,s,e),pedLimit(c));return Math.max(0,v)}
+function ambientTick(){for(const a of ambient){a.target=roadTarget(a);const d=a.target-a.speed;a.brake=d<-3?1:0;a.speed=Math.max(0,a.speed+Math.sign(d)*Math.min(Math.abs(d),d<0?10:5*Math.max(.35,1-Math.max(0,a.seg?slopeOf(a.seg):0)*6)))}}
 function initTraffic(){const pal=[0xd8d8d8,0x2c3e50,0xa93226,0x1e8449,0xf4d03f,0x7f8c8d,0x34495e,0xecf0f1,0x6c3483];
  for(let i=0;i<26;i++){const a={amb:true,speed:0,target:0,brake:0,col:pal[i%pal.length],plan:[]};ambient.push(a);sim.push(a);placeOn(a);a.speed=a.seg.limit*.5}
  cars.forEach(c=>{placeOn(c);c.speed=c.on?c.seg.limit*.5:0;c.target=c.speed})}
-async function loadRoads(){setSim("Loading roads from OpenStreetMap…");
- try{const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),25000);
-  const q='[out:json][timeout:25];way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street)(_link)?$"](around:2200,'+LAT0+','+LNG0+');out geom;';
-  const r=await fetch("https://overpass-api.de/api/interpreter",{method:"POST",body:"data="+encodeURIComponent(q),signal:ctl.signal});clearTimeout(tm);
+async function loadRoads(){setSim("Getting your live GPS position…");await locate();setSim("Loading roads from OpenStreetMap…");
+ try{const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),40000);
+  const ar='(around:2200,'+LAT0+','+LNG0+')',q='[out:json][timeout:30];(way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street)(_link)?$"]'+ar+';node["highway"~"^(traffic_signals|stop|give_way|crossing)$"]'+ar+';);out geom;';
+  let r;for(const u of["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"]){try{r=await fetch(u,{method:"POST",body:"data="+encodeURIComponent(q),signal:ctl.signal});if(r.ok)break}catch(e){}}clearTimeout(tm);if(!r)throw new Error("no response");
   if(!r.ok)throw new Error("HTTP "+r.status);const j=await r.json();
-  j.elements.forEach(w=>{if(w.type!="way"||!w.geometry||!w.nodes)return;const t=w.tags||{},hw=t.highway;if(!HWT[hw])return;
+  const ctlN={};j.elements.forEach(w=>{if(w.type=="node"){const t=w.tags||{},h=t.highway;ctlN[w.id]=h=="traffic_signals"?{k:"signal"}:h=="stop"?{k:"stop"}:h=="give_way"?{k:"yield"}:h=="crossing"?(/traffic_signals/.test(t.crossing||"")||t["crossing:signals"]=="yes"?{k:"signal",mid:1}:{k:"crossing"}):null;return}if(w.type!="way"||!w.geometry||!w.nodes)return;const t=w.tags||{},hw=t.highway;if(!HWT[hw])return;
    let ow=(t.oneway=="yes"||t.oneway=="true"||t.oneway=="1")?1:t.oneway=="-1"?-1:0;if(!ow&&(t.junction=="roundabout"||(hw=="motorway"&&t.oneway!="no")))ow=1;
    addWay(hw,ow,parseInt(t.maxspeed)||0,t.name||"",w.geometry.map((g,i)=>[w.nodes[i],(g.lon-LNG0)*MX,(g.lat-LAT0)*MY]))});
-  if(G.segs.length<80)throw new Error("too few roads");G.src="OpenStreetMap roads"}
+  for(const id in ctlN){const n=G.nodes.get(+id),d=ctlN[id];if(n&&d){n.ctl=d.k;if(d.mid)n.mid=1}}if(G.segs.length<80)throw new Error("too few roads");G.src="OpenStreetMap roads"}
  catch(e){G.nodes.clear();G.segs.length=0;G.und.length=0;gridRoads();G.src="built-in street grid (OpenStreetMap unreachable)"}
- G.ready=true;initTraffic();setSim("Roads: "+G.src+" · "+G.und.length+" segments · "+ambient.length+" other vehicles");alertLog("Road network ready: "+G.src)}
+ G.ready=true;setupCtl();initTraffic();initPeds();if(NIGHT)cars.forEach(c=>c.hl=true);setSim(simInfo());alertLog("Road network ready: "+G.src+" · "+G.ctl.length+" traffic controls");loadElev()}
+
+// ===== Live GPS, time of day, traffic control, pedestrians, terrain =====
+const _H=new Date().getHours()+new Date().getMinutes()/60,NIGHT=_H<6.5||_H>=19.5;
+function locate(){return new Promise(res=>{if(!navigator.geolocation)return res(0);const to=setTimeout(()=>res(0),7000);
+ navigator.geolocation.getCurrentPosition(p=>{clearTimeout(to);G.gps={lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy};AG[0]=G.gps.lat;AG[1]=G.gps.lng;LAT0=AG[0];LNG0=AG[1];MX=111320*Math.cos(AG[0]*Math.PI/180);agMk.setLatLng(AG);map.setView(AG,15);res(1)},()=>{clearTimeout(to);res(0)},{enableHighAccuracy:true,timeout:6500,maximumAge:60000})})}
+const CY=64,GR=26,YL=3,PEDH=1.1;
+const nowS=()=>Date.now()/1000;
+function sigPh(n,s){if(!n.sg)n.sg={o:Math.random()*CY,x:s.ux,y:s.uy};let t=(nowS()+n.sg.o)%CY;if(Math.abs(s.ux*n.sg.x+s.uy*n.sg.y)<.6)t=(t+CY/2)%CY;return t}
+function sigState(n,s){const t=sigPh(n,s);return t<GR?"G":t<GR+YL?"Y":"R"}
+function rule(n,s){const k=n.ctl;if(!k||!n.inn)return 0;if(k=="signal")return 1;if(k=="crossing")return 4;const give=s.limit<n.ml||n.cm!=2||n.inn.length<3;return give?(k=="stop"?2:3):0}
+const walkable=s=>!/^(motorway|trunk)/.test(s.hw);
+function setupCtl(){G.segs.forEach(s=>{(s.b.inn||(s.b.inn=[])).push(s)});
+ if(G.src.startsWith("built-in")){const S=120;G.nodes.forEach(n=>{const i=Math.round(n.x/S),j=Math.round(n.y/S);if(i%3==0&&j%3==0)n.ctl="signal";else if(i%3==0||j%3==0)n.ctl=(i*7+j*3)%2?"stop":"crossing";else if((i*5+j)%4==0)n.ctl="crossing"})}
+ G.ctl=[];G.appr=[];
+ G.nodes.forEach(n=>{if(!n.ctl)return;if(!n.inn||!n.inn.length){n.ctl=null;return}const all=n.inn.concat(n.out);n.ml=Math.max(0,...all.map(s=>s.limit));n.cm=n.inn.filter(s=>s.limit==n.ml).length;n.zo=(n.ctl=="crossing"||n.mid)?0:5;G.ctl.push(n);if(n.ctl=="signal")n.inn.forEach(s=>G.appr.push({x:n.x,y:n.y,s}))});
+ G.layer=L.layerGroup().addTo(map);
+ G.ctl.slice(0,700).forEach(n=>{const col=n.ctl=="signal"?"#22c55e":n.ctl=="stop"?"#dc2626":n.ctl=="yield"?"#f59e0b":"#e5e7eb";n.mk=L.circleMarker([LAT0+n.y/MY,LNG0+n.x/MX],{radius:n.ctl=="signal"?5:4,color:n.ctl=="crossing"?"#111":"#fff",weight:1.2,fillColor:col,fillOpacity:1,interactive:false}).addTo(G.layer)})}
+function crossBusy(n,c,sg){for(const o of sim){if(o===c||!o.seg)continue;if(o.seg.b===n&&o.seg!==sg&&o.speed>3&&o.seg.len-o.d<30)return true}return false}
+function ctlLimit(c,s,e0){c.msg="";let v=999,sg=s,acc=e0;
+ for(let k=0;k<4;k++){const n=sg.b,r=n.ctl?rule(n,sg):0;
+  if(r&&c.clr!==n&&acc<110){const se=(n.zo||0)+7,e=acc,dc=Math.min(1.8,c._dec||1.8),brk=Math.sqrt(2*dc*Math.max(0,e-se-1.5))*3.6,vm=c.speed/3.6;let lv=999,m="";
+   if(e>=se-4.5){
+    if(r==1){const st=sigState(n,sg);if(st!="G"){const stopable=(e-se+4.5)>=vm*vm/(2*(st=="Y"?3.5:5));if(stopable){lv=brk;m=(st=="Y"?"Yellow":"Red")+" light, stopping"}}}
+    else if(r==2){if(e<=se+4&&c.speed<2){if(c.wn!==n){c.wn=n;c.wt=0}c.wt++;if(c.wt>=3&&!crossBusy(n,c,sg)){c.clr=n;c.wt=0}else{lv=0;m="Stopped at stop sign"}}else{lv=brk;m="Stop sign ahead"}}
+    else if(r==3){lv=crossBusy(n,c,sg)?brk:(e<30?18:999);if(lv<999)m="Give way"}
+    else if(r==4&&e<40){lv=30;m="Pedestrian crossing ahead"}}
+   if(lv<v){v=lv;if(!c.msg&&m)c.msg=m}}
+  if(k>=c.plan.length)break;sg=c.plan[k];acc+=sg.len}
+ return v}
+function pedLimit(c){let v=999;const sh=Math.sin(c.h),ch=Math.cos(c.h);for(const p of peds){if(p.st!="cross")continue;const dx=p.x-c.x,dy=p.y-c.y,f=dx*sh+dy*ch,l=dx*ch-dy*sh;if(f>-1&&f<45&&Math.abs(l)<4.2){v=Math.min(v,Math.sqrt(2*1.8*Math.max(0,f-7))*3.6);c.msg="Pedestrian crossing, yielding"}}return v}
+const peds=[];let pedMk=[],_sc=0;
+function pedPos(p){const s=p.seg;p.x=s.a.x+s.ux*p.d+s.rx*p.off;p.y=s.a.y+s.uy*p.d+s.ry*p.off}
+function initPeds(){const all=G.segs.filter(s=>walkable(s)&&s.len>25&&Math.hypot(s.a.x,s.a.y)<1400);if(!all.length)return;const X=all.filter(s=>s.b.ctl=="crossing"||s.b.ctl=="signal"),pal=[0xc0392b,0x2980b9,0x27ae60,0xf1c40f,0x8e44ad,0xecf0f1,0x16a085,0xe67e22],N=NIGHT?25:55;
+ for(let i=0;i<N;i++){const A=X.length&&Math.random()<.6?X:all,s=A[Math.floor(Math.random()*A.length)],sd=Math.random()<.5?1:-1;const p={seg:s,d:Math.random()*s.len,sd,off:sd*(s.w/2+PEDH),st:"walk",v:1.1+Math.random()*.5,t:0,h:0,col:pal[i%pal.length],x:0,y:0};pedPos(p);peds.push(p)}
+ pedMk=peds.map(p=>L.circleMarker([LAT0+p.y/MY,LNG0+p.x/MX],{radius:3,color:"#fff",weight:1,fillColor:"#f59e0b",fillOpacity:1,interactive:false}).addTo(map))}
+function pedStep(p,dt){const s=p.seg,n=s.b,zo=n.zo||0,dC=s.len-zo;
+ if(p.st=="cross"){const tg=-p.sd*(s.w/2+PEDH),dir=Math.sign(tg-p.off)||1;p.off+=dir*1.35*dt;p.h=Math.atan2(dir*s.rx,dir*s.ry);if((tg-p.off)*dir<=0){p.off=tg;p.sd=-p.sd;p.st="walk"}}
+ else if(p.st=="wait"){p.t+=dt;let ok=false;if(n.ctl=="signal"){const q=sigPh(n,s);ok=q>GR+YL&&CY-q>9}else{ok=p.t>14;if(!ok){ok=true;for(const o of sim){if(!o.seg||o.speed<8)continue;if((o.x-p.x)**2+(o.y-p.y)**2<1024){ok=false;break}}}}if(ok)p.st="cross"}
+ else{p.d+=p.v*dt;p.h=Math.atan2(s.ux,s.uy);
+  if(p.cs!==s&&p.d>=dC&&(n.ctl=="crossing"||n.ctl=="signal")){p.cs=s;if(Math.random()<.75){p.d=dC;p.st="wait";p.t=0}}
+  if(p.d>=s.len){const o=n.out.filter(x=>x.b!==s.a&&walkable(x)),ns=o.length?o[Math.floor(Math.random()*o.length)]:n.out.find(walkable);if(ns){p.seg=ns;p.d=0;p.cs=null;p.off=p.sd*(ns.w/2+PEDH)}else p.d=s.len-.1}}
+ pedPos(p)}
+function updMapEnv(){peds.forEach((p,i)=>{if(pedMk[i])pedMk[i].setLatLng([LAT0+p.y/MY,LNG0+p.x/MX])});
+ if(++_sc%10==0)for(const n of G.ctl){if(n.ctl!="signal"||!n.mk)continue;const st=sigState(n,n.inn[0]),col=st=="G"?"#22c55e":st=="Y"?"#f59e0b":"#ef4444";if(n._c!==col){n._c=col;n.mk.setStyle({fillColor:col})}}}
+function elev(x,y){if(G.syn)return 22*Math.sin(x/260)+18*Math.cos(y/340)+10*Math.sin((x+y)/150);const e=G.el;if(!e)return 0;
+ const fx=Math.min(e.N,Math.max(0,(x+e.R)/(2*e.R)*e.N)),fy=Math.min(e.N,Math.max(0,(y+e.R)/(2*e.R)*e.N)),i=Math.min(e.N-1,Math.floor(fx)),j=Math.min(e.N-1,Math.floor(fy)),tx=fx-i,ty=fy-j,W=e.N+1,v=e.v;
+ return v[j*W+i]*(1-tx)*(1-ty)+v[j*W+i+1]*tx*(1-ty)+v[(j+1)*W+i]*(1-tx)*ty+v[(j+1)*W+i+1]*tx*ty}
+function slopeOf(s){if(s._g===undefined){const g=(elev(s.b.x,s.b.y)-elev(s.a.x,s.a.y))/s.len;s._g=Math.max(-.25,Math.min(.25,g))}return s._g}
+async function loadElev(){const N=20,R=2300;
+ try{if(G.src.startsWith("built-in"))throw 0;const pts=[];for(let j=0;j<=N;j++)for(let i=0;i<=N;i++)pts.push([LAT0+(-R+2*R*j/N)/MY,LNG0+(-R+2*R*i/N)/MX]);const v=[];
+  for(let k=0;k<pts.length;k+=100){const ch=pts.slice(k,k+100),r=await fetch("https://api.open-meteo.com/v1/elevation?latitude="+ch.map(p=>p[0].toFixed(5)).join()+"&longitude="+ch.map(p=>p[1].toFixed(5)).join());if(!r.ok)throw 0;const q=await r.json();if(!q.elevation||q.elevation.length!=ch.length)throw 0;v.push(...q.elevation)}
+  G.el={N,R,v};G.elS="real elevation (Open-Meteo)"}
+ catch(e){G.el=null;if(G.src.startsWith("built-in")){G.syn=1;G.elS="synthetic hills (offline demo)"}else G.elS="flat (elevation service unreachable)"}
+ G.segs.forEach(s=>delete s._g);setSim(simInfo());alertLog("Terrain: "+G.elS+(G.el?" · relief "+Math.round(Math.max(...G.el.v)-Math.min(...G.el.v))+" m":""))}
+function simInfo(){const k=a=>G.ctl.filter(n=>n.ctl==a).length;return "Roads: "+G.src+" · "+G.und.length+" segments · "+ambient.length+" vehicles · "+k("signal")+" traffic lights · "+k("stop")+" stop signs · "+k("yield")+" give-way · "+k("crossing")+" crossings · "+peds.length+" pedestrians · "+(G.gps?"GPS live (±"+Math.round(G.gps.acc)+" m)":"GPS unavailable, using Casablanca agency")+" · terrain: "+(G.elS||"loading…")}
 let lastS=performance.now(),lastM=0;
 function simLoop(now){requestAnimationFrame(simLoop);const dt=Math.min(.1,(now-lastS)/1000);lastS=now;if(!G.ready)return;
- for(const e of sim)if(e.amb||e.on)move(e,dt);
- if(now-lastM>100){lastM=now;cars.forEach((c,i)=>mk[i].setLatLng([c.lat,c.lng]));if($("fol").checked&&cars[sel].on)map.panTo([cars[sel].lat,cars[sel].lng],{animate:false})}}
+ for(const e of sim)if(e.amb||e.on)move(e,dt);for(const p of peds)pedStep(p,dt);
+ if(now-lastM>100){lastM=now;cars.forEach((c,i)=>mk[i].setLatLng([c.lat,c.lng]));updMapEnv();if($("fol").checked&&cars[sel].on)map.panTo([cars[sel].lat,cars[sel].lng],{animate:false})}}
 function telemetry(c,i){
  for(let w=0;w<4;w++){
   c.tp[w]=Math.max(.3,c.tp[w]-c.leak[w]);c.tt[w]=Math.round(30+c.speed*.25+(2.5-c.tp[w])*18);
@@ -376,7 +431,7 @@ function renderDiag(){const c=cars[sel];tagInfo={};
  $("bmc").classList.toggle("act",viewMode=="car");$("bms").classList.toggle("act",viewMode=="street");
  [["bsl","L"],["bsh","H"],["bsr","R"]].forEach(a=>$(a[0]).classList.toggle("act",c.man==a[1]));$("bsa").classList.toggle("act",c.man=="auto");
  document.querySelectorAll(".dp").forEach(b=>b.classList.toggle("act",!!c.open[b.dataset.p]));
- $("hud").textContent=c.seg?(c.seg.name||c.seg.hw.replace("_"," "))+" · road limit "+c.seg.limit+" km/h":""}
+ $("hud").textContent=c.seg?(c.seg.name||c.seg.hw.replace("_"," "))+" · road limit "+c.seg.limit+" km/h"+(G.el||G.syn?" · grade "+(slopeOf(c.seg)*100).toFixed(1)+"% · alt "+Math.round(elev(c.x,c.y))+" m":"")+(c.msg?" · "+c.msg:""):""}
 function zoomTo(id){focus=focus==id?null:id}
 let tc=0;
 function tick(){cars.forEach(c=>{
@@ -389,7 +444,7 @@ function tick(){cars.forEach(c=>{
  if(c.target>c.limit&&!c.over){c.over=1;alertLog(c.plate+" exceeded "+c.limit+" km/h (requested "+Math.round(c.target)+"); speed capped","warn")}
  if(c.target<=c.limit)c.over=0;
  const d=want-c.speed;c.brake=d<-2?Math.min(100,-d*8):0;if(c.stopping||c.hold>0)c.brake=Math.max(c.brake,45);
- if(d<0&&weak)step*=.45;c.speed=Math.max(0,c.speed+Math.sign(d)*Math.min(Math.abs(d),step));
+ if(d>0&&c.seg&&slopeOf(c.seg)>0)step*=Math.max(.35,1-slopeOf(c.seg)*6);if(d<0&&!c.stopping&&!(c.hold>0))step=Math.max(step,10);if(d<0&&weak)step*=.45;c.speed=Math.max(0,c.speed+Math.sign(d)*Math.min(Math.abs(d),step));
  if(weak&&c.brake>5&&c.speed>3)c.h+=(c.bf.indexOf("weak")%2==0?1:-1)*.05;
  if(c.speed>1){c.trail.push([c.lat,c.lng]);if(c.trail.length>80)c.trail.shift()}
  c.sig=c.man!="auto"?c.man:(c.stopping?"H":(c.sigT>0?c.autoSig:""));
@@ -712,8 +767,8 @@ function buildCar(c){
  finish(s);
 }
 // ---- street view world: roads, sidewalks, procedural buildings along the real roads, trees, traffic ----
-const world={g:new THREE.Group(),built:false};world.g.visible=false;S.add(world.g);
-const skyC=new THREE.Color(0xbcd7ee),fogS=new THREE.Fog(0xbcd7ee,70,300),Yax=new THREE.Vector3(0,1,0),tmpV=new THREE.Vector3();
+const world={g:new THREE.Group(),built:false};world.g.visible=false;const pitchG=new THREE.Group();S.add(pitchG);pitchG.add(world.g);
+const _sk=NIGHT?0x141c30:(_H<8||_H>=18)?0xe3b48c:0xbcd7ee,skyC=new THREE.Color(_sk),fogS=new THREE.Fog(_sk,70,300),Yax=new THREE.Vector3(0,1,0),tmpV=new THREE.Vector3();
 let pool=[],sY=0;
 function simpleCar(){const g=new THREE.Group(),bm=new THREE.MeshLambertMaterial({color:0xffffff}),tm=new THREE.MeshBasicMaterial({color:0x5a0000}),gm=new THREE.MeshLambertMaterial({color:0x1b2733}),wm=new THREE.MeshLambertMaterial({color:0x111111});
  const bx=(w,h,d,m,x,y,z)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);g.add(o)};
@@ -723,7 +778,12 @@ for(let i=0;i<18;i++)pool.push(simpleCar());
 function updatePool(c){const cand=[];for(const e of sim){if(e===c)continue;const d=(e.x-c.x)**2+(e.y-c.y)**2;if(d<140*140)cand.push([d,e])}
  cand.sort((a,b)=>a[0]-b[0]);const n=Math.min(cand.length,pool.length);
  for(let i=0;i<n;i++){const e=cand[i][1],p=pool[i];p.g.visible=true;p.g.position.set(e.x,0,-e.y);p.g.rotation.y=Math.PI/2-e.h;p.bm.color.setHex(e.amb?e.col:e.color);p.tm.color.setHex((e.amb?e.brake:e.brake>5)?0xff2020:0x5a0000)}
- for(let i=n;i<pool.length;i++)pool[i].g.visible=false}
+ for(let i=n;i<pool.length;i++)pool[i].g.visible=false;if(world.built&&world.heads)envUpd(c)}
+function envUpd(c){const hs=[];for(const a of G.appr){const dx=a.x-c.x,dy=a.y-c.y,d=dx*dx+dy*dy;if(d<120*120)hs.push([d,a.s])}hs.sort((p,q)=>p[0]-q[0]);
+ world.heads.forEach((H,i)=>{const e=hs[i];if(!e){H.g.visible=false;return}const s=e[1],st=sigState(s.b,s),d=s.len-s.b.zo-7.5,l=s.w/2+.8;H.g.visible=true;H.g.position.set(s.a.x+s.ux*d+s.rx*l,0,-(s.a.y+s.uy*d+s.ry*l));H.g.rotation.y=Math.atan2(-s.ux,s.uy);
+  H.lm[0].color.setHex(st=="R"?0xff2a1a:0x2a1210);H.lm[1].color.setHex(st=="Y"?0xffb300:0x2a2410);H.lm[2].color.setHex(st=="G"?0x2bd45a:0x102a18)});
+ const pc=[];for(const p of peds){const dx=p.x-c.x,dy=p.y-c.y,d=dx*dx+dy*dy;if(d<110*110)pc.push([d,p])}pc.sort((a,b)=>a[0]-b[0]);
+ world.peds.forEach((W,i)=>{const e=pc[i];if(!e){W.g.visible=false;return}const p=e[1];W.g.visible=true;W.g.position.set(p.x,p.st=="wait"?0:Math.abs(Math.sin(performance.now()/180+i))*.04,-p.y);W.g.rotation.y=Math.PI/2-p.h;W.m.color.setHex(p.col)})}
 function buildWorld(){world.built=true;
  const P=[],C=[],N=[],hx=c=>[(c>>16&255)/255,(c>>8&255)/255,(c&255)/255];
  const tri=(ax,ay,az,bx,by,bz,cx,cy,cz,c,nx,ny,nz)=>{P.push(ax,ay,az,bx,by,bz,cx,cy,cz);for(let i=0;i<3;i++){C.push(c[0],c[1],c[2]);N.push(nx,ny,nz)}};
@@ -736,6 +796,11 @@ function buildWorld(){world.built=true;
   if(u.two&&u.w>=9)quad([ax+nx*.08,az+nz*.08],[ax-nx*.08,az-nz*.08],[bx-nx*.08,bz-nz*.08],[bx+nx*.08,bz+nz*.08],.035,MARK);
   const k1=ax+","+az,k2=bx+","+bz;nodeR.set(k1,[ax,az,Math.max(h,(nodeR.get(k1)||[0,0,0])[2])]);nodeR.set(k2,[bx,bz,Math.max(h,(nodeR.get(k2)||[0,0,0])[2])])});
  nodeR.forEach(n=>{for(let i=0;i<6;i++){const a1=i*Math.PI/3,a2=(i+1)*Math.PI/3;tri(n[0],.021,n[1],n[0]+Math.cos(a1)*n[2],.021,n[1]+Math.sin(a1)*n[2],n[0]+Math.cos(a2)*n[2],.021,n[1]+Math.sin(a2)*n[2],ASP,0,1,0)}});
+ {const WH=hx(0xf2f2ee),Z=.045;
+  for(const s of G.segs){const n=s.b;if(!n.ctl)continue;const r=rule(n,s);if(!r)continue;const h=s.w/2,zo=n.zo||0;
+   const at=(d,l)=>[s.a.x+s.ux*d+s.rx*l,-(s.a.y+s.uy*d+s.ry*l)];
+   if(n.ctl=="crossing"||n.ctl=="signal"){const d0=s.len-zo-(zo?0:.6);for(let l=-h+.6;l<=h-.5;l+=1.05)quad(at(d0-1.6,l-.25),at(d0+1.6,l-.25),at(d0+1.6,l+.25),at(d0-1.6,l+.25),Z,WH)}
+   if(r==1||r==2||r==3){const d0=s.len-zo-4.4;quad(at(d0,0),at(d0+.4,0),at(d0+.4,h),at(d0,h),Z,WH)}}}
  const mkMesh=(P_,C_,N_)=>{const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.Float32BufferAttribute(P_,3));g.setAttribute("color",new THREE.Float32BufferAttribute(C_,3));g.setAttribute("normal",new THREE.Float32BufferAttribute(N_,3));return new THREE.Mesh(g,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}))};
  world.g.add(mkMesh(P,C,N));
  const gr=new THREE.Mesh(new THREE.PlaneGeometry(9000,9000),new THREE.MeshLambertMaterial({color:0x8d9087}));gr.rotation.x=-Math.PI/2;gr.position.y=-.02;world.g.add(gr);
@@ -766,7 +831,13 @@ function buildWorld(){world.built=true;
   for(let t=10;t<len-10;t+=18+Math.random()*10){const sd=Math.random()<.5?-1:1;tpos.push([u.ax+ux*t-uy*sd*(u.w/2+1.2),u.ay+uy*t+ux*sd*(u.w/2+1.2)])}});
  const tr=new THREE.InstancedMesh(new THREE.CylinderGeometry(.15,.2,2.4,6),new THREE.MeshLambertMaterial({color:0x6b4a2b}),tpos.length),cr=new THREE.InstancedMesh(new THREE.SphereGeometry(1.5,7,6),new THREE.MeshLambertMaterial({color:0xffffff}),tpos.length),dm=new THREE.Object3D(),gc=new THREE.Color();
  tpos.forEach((q,i)=>{dm.position.set(q[0],1.2,-q[1]);dm.scale.set(1,1,1);dm.updateMatrix();tr.setMatrixAt(i,dm.matrix);const sc=.8+Math.random()*.6;dm.position.set(q[0],3.3,-q[1]);dm.scale.set(sc,sc,sc);dm.updateMatrix();cr.setMatrixAt(i,dm.matrix);gc.setHSL(.27+Math.random()*.08,.45,.28+Math.random()*.1);cr.setColorAt(i,gc)});
- world.g.add(tr,cr);world.info=nb+" buildings, "+tpos.length+" trees"}
+ world.g.add(tr,cr);
+ const sgs=G.segs.filter(s=>s.b.ctl&&rule(s.b,s)==2);
+ if(sgs.length){const pm=new THREE.InstancedMesh(new THREE.CylinderGeometry(.04,.04,2.3,5),new THREE.MeshLambertMaterial({color:0x777777}),sgs.length),om=new THREE.InstancedMesh(new THREE.CylinderGeometry(.36,.36,.04,8),new THREE.MeshBasicMaterial({color:0xcc1f1f}),sgs.length),o=new THREE.Object3D();o.rotation.order="YXZ";
+  sgs.forEach((s,i)=>{const d=s.len-s.b.zo-3.8,l=s.w/2+.7,x=s.a.x+s.ux*d+s.rx*l,y=s.a.y+s.uy*d+s.ry*l;o.rotation.set(0,0,0);o.position.set(x,1.15,-y);o.updateMatrix();pm.setMatrixAt(i,o.matrix);o.position.y=2.2;o.rotation.set(Math.PI/2,Math.atan2(-s.ux,s.uy),0);o.updateMatrix();om.setMatrixAt(i,o.matrix)});world.g.add(pm,om)}
+ world.heads=[];for(let i=0;i<20;i++){const g=new THREE.Group(),pole=new THREE.Mesh(new THREE.CylinderGeometry(.06,.06,3.4,6),new THREE.MeshLambertMaterial({color:0x555a60})),hs=new THREE.Mesh(new THREE.BoxGeometry(.34,1,.3),new THREE.MeshLambertMaterial({color:0x1a1d21}));pole.position.y=1.7;hs.position.y=3.5;g.add(pole,hs);const lm=[0,1,2].map(k=>{const m=new THREE.MeshBasicMaterial({color:0x222222}),sp=new THREE.Mesh(new THREE.SphereGeometry(.12,8,6),m);sp.position.set(0,3.8-k*.3,.17);g.add(sp);return m});g.visible=false;world.g.add(g);world.heads.push({g,lm})}
+ world.peds=[];for(let i=0;i<40;i++){const g=new THREE.Group(),m=new THREE.MeshLambertMaterial({color:0xffffff}),t=new THREE.Mesh(new THREE.CylinderGeometry(.2,.24,.75,8),m),lg=new THREE.Mesh(new THREE.CylinderGeometry(.15,.15,.8,6),new THREE.MeshLambertMaterial({color:0x2a3040})),hd=new THREE.Mesh(new THREE.SphereGeometry(.13,8,6),new THREE.MeshLambertMaterial({color:0xd8a888}));lg.position.y=.4;t.position.y=1.17;hd.position.y=1.7;g.add(lg,t,hd);g.visible=false;world.g.add(g);world.peds.push({g,m})}
+ world.info=nb+" buildings, "+tpos.length+" trees"}
 let yaw=Math.PI-.6,drag=0,lx=0;
 cv.onpointerdown=e=>{if(preset&&viewMode=="car"){yaw=Math.atan2(camV.z,camV.x);camR=Math.hypot(camV.x,camV.z);preset=null;chipsOn()}drag=1;lx=e.clientX;cv.setPointerCapture(e.pointerId)};cv.onpointermove=e=>{if(drag&&!focus){if(viewMode=="street")sY-=(e.clientX-lx)*.01;else yaw-=(e.clientX-lx)*.01}lx=e.clientX};cv.onpointerup=()=>drag=0;
 let wAng=0,lastScr=0,dtS=.016;const WAX=new THREE.Vector3(-.941,.339,0);let lastT=0;const lookV=new THREE.Vector3(0,.75,0),camV=new THREE.Vector3(-7,2.3,5),t1=new THREE.Vector3(),t2=new THREE.Vector3(),sc=new THREE.Vector3(),tagEls={};
@@ -798,9 +869,9 @@ const tagEl=id=>tagEls[id]||(tagEls[id]=$("tags").appendChild(Object.assign(docu
   o.tm.emissive.setHex(tr?tc:0);o.tm.emissiveIntensity=tr?.4+.5*pulse:0;o.tr.material.color.setHex(tc);o.tr.material.opacity=tr?.4+.45*pulse:0;
   o.w.rotation.z+=(o.s||-1)*c.speed*.004;if(o.f)o.g.rotation.y=-c.steer*Math.PI/180*.8});
  const st=viewMode=="street"&&G.ready;
- if(st&&!world.built){buildWorld();setSim("Roads: "+G.src+" · "+world.info)}
+ if(st&&!world.built){buildWorld();setSim(simInfo()+" · "+world.info)}
  world.g.visible=st;fl.visible=!st;S.background=st?skyC:null;S.fog=st?fogS:null;
- if(st){const th=c.h-Math.PI/2;world.g.rotation.y=th;tmpV.set(c.x,0,-c.y).applyAxisAngle(Yax,th);world.g.position.set(-tmpV.x,0,-tmpV.z);updatePool(c)}
+ if(st){pitchG.rotation.z+=(Math.atan(c.seg?slopeOf(c.seg):0)-pitchG.rotation.z)*.05;const th=c.h-Math.PI/2;world.g.rotation.y=th;tmpV.set(c.x,0,-c.y).applyAxisAngle(Yax,th);world.g.position.set(-tmpV.x,0,-tmpV.z);updatePool(c)}
  const fw=focus&&wheels.find(o=>o.id==focus);
  if(fw){t1.copy(fw.g.position);t2.set(t1.x+.5,t1.y+.3,t1.z+fw.k*1.25)}else if(st&&!preset){t1.set(6,1,0);t2.set(-9.5*Math.cos(sY),3.4,9.5*Math.sin(sY))}else if(preset){t1.set(...preset.l);t2.set(...preset.p)}else{t1.set(0,.75,0);t2.set(Math.cos(yaw)*camR,2.3,Math.sin(yaw)*camR)}
  const dt=Math.min(.12,(t-lastT)/1000),kk=1-Math.exp(-dt*4);dtS=dt;lastT=t;camV.lerp(t2,kk);lookV.lerp(t1,kk);{const tf=(preset&&preset.f)||38;if(Math.abs(cam.fov-tf)>.05){cam.fov+=(tf-cam.fov)*kk;cam.updateProjectionMatrix()}}cam.position.copy(camV);cam.lookAt(lookV);R.render(S,cam);
