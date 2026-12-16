@@ -423,24 +423,58 @@ async function loadElev(){const N=20,R=2300;
   G.el={N,R,v};G.elS="real elevation (Open-Meteo)"}
  catch(e){G.el=null;if(G.src.startsWith("built-in")){G.syn=1;G.elS="synthetic hills (offline demo)"}else G.elS="flat (elevation service unreachable)"}
  G.segs.forEach(s=>delete s._g);setSim(simInfo());alertLog("Terrain: "+G.elS+(G.el?" · relief "+Math.round(Math.max(...G.el.v)-Math.min(...G.el.v))+" m":""))}
-function simInfo(){const k=a=>G.ctl.filter(n=>n.ctl==a).length;return "Roads: "+G.src+" · "+G.und.length+" segments · "+ambient.length+" vehicles · "+k("signal")+" traffic lights · "+k("stop")+" stop signs · "+k("yield")+" give-way · "+k("crossing")+" crossings · "+peds.length+" pedestrians · "+(G.bn?G.bn+" real buildings":"buildings loading…")+" · "+"weather: "+(G.wx?(G.wx.rain?"rain":G.wx.fog?"fog":"clear")+" "+Math.round(G.wx.t)+"°C":"n/a")+" · "+(G.gps?"GPS live (±"+Math.round(G.gps.acc)+" m)":"GPS unavailable, using Casablanca agency")+" · terrain: "+(G.elS||"loading…")}
+function simInfo(){const k=a=>G.ctl.filter(n=>n.ctl==a).length;return "Roads: "+G.src+" · "+G.und.length+" segments · "+ambient.length+" vehicles · "+k("signal")+" traffic lights · "+k("stop")+" stop signs · "+k("yield")+" give-way · "+k("crossing")+" crossings · "+peds.length+" pedestrians · "+(G.bb?G.bn+" real"+(G.be?" + "+G.be+" estimated":"")+" buildings":"buildings loading…")+" · "+"weather: "+(G.wx?(G.wx.rain?"rain":G.wx.fog?"fog":"clear")+" "+Math.round(G.wx.t)+"°C":"n/a")+" · "+(G.gps?"GPS live (±"+Math.round(G.gps.acc)+" m)":"GPS unavailable, using Casablanca agency")+" · terrain: "+(G.elS||"loading…")}
 
-// ===== Real buildings from OpenStreetMap (tiles of 600 m, 3x3 around the origin) =====
+// ===== Real buildings, parks and water from OpenStreetMap (3x3 tiles of 600 m) =====
 const PALB=[0xe9e4d8,0xdcd5c4,0xcfc6b0,0xe2d9c8,0xbfb6a5,0xd8d2c7,0xc9bfae,0xeee9df,0xd9c9b0,0xc8d0d4];
-function parseBld(els){const out=[];for(const w of els){if(w.type!="way"||!w.geometry||w.geometry.length<4)continue;const t=w.tags||{};
- const p=w.geometry.map(g=>[+((g.lon-LNG0)*MX).toFixed(1),+((g.lat-LAT0)*MY).toFixed(1)]);if(p.length>1&&p[0][0]==p[p.length-1][0]&&p[0][1]==p[p.length-1][1])p.pop();if(p.length<3)continue;
- let h=parseFloat(t.height);if(!(h>0)){const lv=parseFloat(t["building:levels"]);h=lv>0?lv*3.2:(2+(w.id%5))*3.2}h=Math.min(150,Math.max(2.5,h));
- const bc=t["building:colour"]||t.colour;out.push({p,h,c:bc&&/^#[0-9a-f]{6}$/i.test(bc)?parseInt(bc.slice(1),16):PALB[w.id%PALB.length]})}return out}
-async function loadBuildings(){G.bb=[];G.bn=0;if(G.bl)G.bl.remove();G.bl=L.layerGroup();G.cvr=G.cvr||L.canvas();if($("bdv")&&$("bdv").checked)G.bl.addTo(map);
- const key="bld1:"+LAT0.toFixed(3)+","+LNG0.toFixed(3),add=list=>{if(!list.length)return;G.bb.push(list);G.bn+=list.length;
-  list.forEach(b=>L.polygon(b.p.map(v=>[LAT0+v[1]/MY,LNG0+v[0]/MX]),{renderer:G.cvr,weight:.6,color:"#7a6f5a",fillColor:"#c9bfae",fillOpacity:.55,interactive:false}).addTo(G.bl));if(G.onBld)G.onBld();setSim(simInfo())};
- try{const c=JSON.parse(localStorage.getItem(key)||"null");if(c&&c.length){add(c);return}}catch(e){}
- const T=600,h=T/2,tiles=[];for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)tiles.push([i,j]);tiles.sort((a,b)=>Math.hypot(a[0],a[1])-Math.hypot(b[0],b[1]));
- const all=[];let ok=0;
- for(const t of tiles){const x0=t[0]*T-h,y0=t[1]*T-h,bb=(LAT0+y0/MY).toFixed(5)+","+(LNG0+x0/MX).toFixed(5)+","+(LAT0+(y0+T)/MY).toFixed(5)+","+(LNG0+(x0+T)/MX).toFixed(5);
-  const r=await ovp('[out:json][timeout:40];way["building"]('+bb+');out geom qt;',32000);if(!r)continue;ok++;const l=parseBld(r.elements);all.push(...l);add(l)}
- if(!ok)alertLog("Could not download real buildings; the 3D view will use generated ones");
- else{alertLog("Real buildings loaded: "+G.bn+" ("+ok+"/9 tiles)");try{localStorage.setItem(key,JSON.stringify(all))}catch(e){}}}
+const LU_B={residential:[3,6,0xe2d9c8],commercial:[4,9,0xd8d2c7],retail:[2,5,0xd9c9b0],industrial:[1,2,0xbfb6a5]};
+const AM_B=/^(place_of_worship|school|hospital|university|college|marketplace|townhall|library|theatre|cinema|clinic|police|fire_station|bus_station|courthouse|kindergarten)$/;
+const toLocal=g=>[+((g.lon-LNG0)*MX).toFixed(1),+((g.lat-LAT0)*MY).toFixed(1)];
+const sameLL=(a,b)=>Math.abs(a.lat-b.lat)<1e-9&&Math.abs(a.lon-b.lon)<1e-9;
+function inPoly(x,y,p){let c=false;for(let i=0,j=p.length-1;i<p.length;j=i++){if((p[i][1]>y)!=(p[j][1]>y)&&x<(p[j][0]-p[i][0])*(y-p[i][1])/(p[j][1]-p[i][1])+p[i][0])c=!c}return c}
+const inShape=(x,y,sh)=>inPoly(x,y,sh.p)&&!sh.ho.some(h=>inPoly(x,y,h));
+function assemble(parts){const used=parts.map(()=>false),out=[];for(let i=0;i<parts.length;i++){if(used[i])continue;used[i]=true;let r=parts[i].slice(),g=0;
+ while(!sameLL(r[0],r[r.length-1])&&g++<300){let f=false;for(let j=0;j<parts.length;j++){if(used[j])continue;const q=parts[j];if(sameLL(q[0],r[r.length-1])){r=r.concat(q.slice(1));used[j]=true;f=true;break}if(sameLL(q[q.length-1],r[r.length-1])){r=r.concat(q.slice().reverse().slice(1));used[j]=true;f=true;break}}if(!f)break}
+ if(r.length>=4&&sameLL(r[0],r[r.length-1]))out.push(r)}return out}
+function shapesOf(el){if(el.type=="way"){const g=el.geometry;if(!g||g.length<4||!sameLL(g[0],g[g.length-1]))return[];return[{p:g.slice(0,-1).map(toLocal),ho:[]}]}
+ if(el.type=="relation"&&el.members&&(el.tags||{}).type=="multipolygon"){const mo=[],mi=[];el.members.forEach(m=>{if(m.type=="way"&&m.geometry)(m.role=="inner"?mi:mo).push(m.geometry)});
+  const O=assemble(mo).map(r=>r.slice(0,-1).map(toLocal)),I=assemble(mi).map(r=>r.slice(0,-1).map(toLocal));return O.map(o=>({p:o,ho:I.filter(i=>inPoly(i[0][0],i[0][1],o))}))}return[]}
+function areaCol(t){const l=t.leisure,u=t.landuse,n=t.natural;if(l=="park"||l=="garden"||l=="playground")return 0x9cc48a;if(l=="pitch")return 0x8dbb7a;if(u=="grass"||u=="recreation_ground")return 0xa6cc92;if(u=="forest"||n=="wood"||n=="scrub")return 0x7fae6b;if(n=="grass")return 0xa6cc92;if(u=="cemetery")return 0xa9bfa0;if(n=="water"||t.waterway=="riverbank")return 0x7fb2dd;if(n=="beach")return 0xe6d8a8;return 0}
+function classify(els){const b=[],a=[],lu=[];for(const el of els){const t=el.tags||{};if(el.type=="node")continue;const sh=shapesOf(el);if(!sh.length)continue;
+ const isB=(t.building&&t.building!="no")||(t.amenity&&AM_B.test(t.amenity))||t.shop;
+ if(isB){let h=parseFloat(t.height);if(!(h>0)){const lv=parseFloat(t["building:levels"]);h=lv>0?lv*3.2:(2+(el.id%5))*3.2}h=Math.min(150,Math.max(2.5,h));const bc=t["building:colour"]||t.colour,c=bc&&/^#[0-9a-f]{6}$/i.test(bc)?parseInt(bc.slice(1),16):PALB[el.id%PALB.length];
+  sh.forEach(x=>b.push({p:x.p,ho:x.ho,h,c}));continue}
+ if(t.landuse&&LU_B[t.landuse]){sh.forEach(x=>lu.push({p:x.p,ho:x.ho,k:t.landuse,id:el.id}));continue}
+ const c=areaCol(t);if(c)sh.forEach(x=>a.push({p:x.p,ho:x.ho,c}))}
+ return{b,a,lu}}
+function rnd(seed){let s=(seed>>>0)||1;return()=>((s=(Math.imul(s,1664525)+1013904223)>>>0)/4294967296)}
+function estimateBuildings(lus,tileCnt){const out=[],cell=40,grid=new Map(),K=(i,j)=>i*100003+j;
+ for(const u of G.und){const i0=Math.floor(Math.min(u.ax,u.bx)/cell)-1,i1=Math.floor(Math.max(u.ax,u.bx)/cell)+1,j0=Math.floor(Math.min(u.ay,u.by)/cell)-1,j1=Math.floor(Math.max(u.ay,u.by)/cell)+1;for(let i=i0;i<=i1;i++)for(let j=j0;j<=j1;j++){const k=K(i,j);let a=grid.get(k);if(!a)grid.set(k,a=[]);a.push(u)}}
+ const near=(x,y)=>{let best=1e9,bu=null;const a=grid.get(K(Math.floor(x/cell),Math.floor(y/cell)));if(a)for(const u of a){const vx=u.bx-u.ax,vy=u.by-u.ay,l2=vx*vx+vy*vy||1,k=Math.max(0,Math.min(1,((x-u.ax)*vx+(y-u.ay)*vy)/l2)),d=Math.hypot(x-u.ax-vx*k,y-u.ay-vy*k)-u.w/2;if(d<best){best=d;bu=u}}return[best,bu]};
+ const occ=new Set();for(const bt of G.bb)for(const b of bt.b){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const v of b.p){x0=Math.min(x0,v[0]);x1=Math.max(x1,v[0]);y0=Math.min(y0,v[1]);y1=Math.max(y1,v[1])}
+  for(let x=Math.floor(x0/10);x<=Math.floor(x1/10)&&x-Math.floor(x0/10)<30;x++)for(let y=Math.floor(y0/10);y<=Math.floor(y1/10)&&y-Math.floor(y0/10)<30;y++)occ.add(x+","+y)}
+ for(const sh of lus){if(out.length>6000)break;const r=rnd(sh.id),cfg=LU_B[sh.k];let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const v of sh.p){x0=Math.min(x0,v[0]);x1=Math.max(x1,v[0]);y0=Math.min(y0,v[1]);y1=Math.max(y1,v[1])}
+  for(let x=x0;x<=x1;x+=24)for(let y=y0;y<=y1;y+=24){const px=x+r()*6,py=y+r()*6;if(Math.abs(px)>900||Math.abs(py)>900)continue;
+   if((tileCnt[Math.floor((px+900)/600)+","+Math.floor((py+900)/600)]||0)>=25)continue;if(!inShape(px,py,sh))continue;
+   const nr=near(px,py),d=nr[0],u=nr[1];if(u&&d<8)continue;const ux=u?(u.bx-u.ax)/(Math.hypot(u.bx-u.ax,u.by-u.ay)||1):1,uy=u?(u.by-u.ay)/(Math.hypot(u.bx-u.ax,u.by-u.ay)||1):0,w=9+r()*7,dp=9+r()*7;
+   const pts=[[-1,-1],[1,-1],[1,1],[-1,1]].map(q=>[+(px+ux*w/2*q[0]-uy*dp/2*q[1]).toFixed(1),+(py+uy*w/2*q[0]+ux*dp/2*q[1]).toFixed(1)]);
+   if(!pts.every(q=>inShape(q[0],q[1],sh)))continue;const ok=Math.round(px/10)+","+Math.round(py/10);if(occ.has(ok))continue;occ.add(ok);
+   out.push({p:pts,ho:[],h:(cfg[0]+Math.floor(r()*(cfg[1]-cfg[0]+1)))*3.2,c:cfg[2]})}}
+ return out}
+async function loadBuildings(){G.bb=[];G.bn=0;G.be=0;G.ba=0;if(G.bl)G.bl.remove();G.bl=L.layerGroup();G.cvr=G.cvr||L.canvas();if($("bdv")&&$("bdv").checked)G.bl.addTo(map);
+ const key="bld2:"+LAT0.toFixed(3)+","+LNG0.toFixed(3);
+ const add=(bt,est)=>{G.bb.push(bt);if(est)G.be+=bt.b.length;else{G.bn+=bt.b.length;bt.b.forEach(b=>L.polygon([b.p].concat(b.ho).map(r=>r.map(v=>[LAT0+v[1]/MY,LNG0+v[0]/MX])),{renderer:G.cvr,weight:.6,color:"#7a6f5a",fillColor:"#c9bfae",fillOpacity:.55,interactive:false}).addTo(G.bl))}G.ba+=bt.a.length;if(G.onBld)G.onBld();setSim(simInfo())};
+ try{const c=JSON.parse(localStorage.getItem(key)||"null");if(c&&c.length){c.forEach(x=>add(x.bt,x.est));return}}catch(e){}
+ const T=600,h=T/2,tiles=[],keep=[],tileCnt={};for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)tiles.push([i,j]);tiles.sort((a,b)=>Math.hypot(a[0],a[1])-Math.hypot(b[0],b[1]));
+ const bbx=(x0,y0,x1,y1)=>(LAT0+y0/MY).toFixed(5)+","+(LNG0+x0/MX).toFixed(5)+","+(LAT0+y1/MY).toFixed(5)+","+(LNG0+x1/MX).toFixed(5);
+ let ok=0,nEl=0;
+ for(const t of tiles){const x0=t[0]*T-h,y0=t[1]*T-h,B=bbx(x0,y0,x0+T,y0+T);
+  const r=await ovp('[out:json][timeout:45];(way["building"]('+B+');relation["building"]('+B+');way["amenity"~"^(place_of_worship|school|hospital|university|college|marketplace|townhall|library|theatre|cinema|clinic|police|fire_station|bus_station|courthouse|kindergarten)$"]('+B+');way["shop"]('+B+'););out geom qt;',35000);
+  if(!r)continue;ok++;nEl+=r.elements.length;const c=classify(r.elements);tileCnt[(t[0]+1)+","+(t[1]+1)]=c.b.length;const bt={b:c.b,a:[]};keep.push({bt,est:0});add(bt,0)}
+ const B=bbx(-900,-900,900,900),ra=await ovp('[out:json][timeout:45];(way["leisure"~"^(park|garden|playground|pitch)$"]('+B+');way["landuse"~"^(grass|forest|recreation_ground|cemetery|residential|commercial|retail|industrial)$"]('+B+');way["natural"~"^(wood|scrub|grass|water|beach)$"]('+B+');way["waterway"="riverbank"]('+B+');relation["natural"="water"]('+B+');relation["leisure"="park"]('+B+');relation["landuse"~"^(residential|commercial|retail|industrial)$"]('+B+'););out geom qt;',40000);
+ let luN=0;if(ra){const c=classify(ra.elements);luN=c.lu.length;const est=estimateBuildings(c.lu,tileCnt),bt={b:est,a:c.a};keep.push({bt,est:1});add(bt,1)}
+ alertLog("Environment: "+G.bn+" real buildings ("+ok+"/9 tiles, "+nEl+" map objects), "+G.be+" estimated from land-use blocks ("+luN+" blocks), "+G.ba+" parks/water areas"+(G.bn+G.be==0?". Nothing usable was returned for this area, so generated buildings are used.":""));
+ if(ok){try{localStorage.setItem(key,JSON.stringify(keep))}catch(e){}}}
 let lastS=performance.now(),lastM=0;
 function simLoop(now){requestAnimationFrame(simLoop);const dt=Math.min(.1,(now-lastS)/1000);lastS=now;if(!G.ready)return;
  for(const e of sim)if(e.amb||e.on)move(e,dt);for(const p of peds)pedStep(p,dt);
@@ -819,15 +853,15 @@ function updatePool(c){const cand=[];for(const e of sim){if(e===c)continue;const
  for(let i=0;i<n;i++){const e=cand[i][1],p=pool[i];p.g.visible=true;p.g.position.set(e.x,0,-e.y);p.g.rotation.y=Math.PI/2-e.h;p.bm.color.setHex(e.amb?e.col:e.color);p.tm.color.setHex((e.amb?e.brake:e.brake>5)?0xff2020:0x5a0000)}
  for(let i=n;i<pool.length;i++)pool[i].g.visible=false;if(world.built&&world.heads)envUpd(c)}
 function realBuildings(){if(!world.built||!G.bb)return;
- while((world.ri||0)<G.bb.length){const list=G.bb[world.ri||0];world.ri=(world.ri||0)+1;
-  const P=[],C=[],N=[],V2=THREE.Vector2,col=c=>[(c>>16&255)/255,(c>>8&255)/255,(c&255)/255];
-  for(const b of list){const p=b.p,n=p.length;let ar=0;for(let i=0;i<n;i++){const q=p[(i+1)%n];ar+=p[i][0]*q[1]-q[0]*p[i][1]}if(Math.abs(ar)<12)continue;const sg=ar>0?1:-1,cw=col(b.c),cr=cw.map(v=>v*.78),h=b.h;
-   for(let i=0;i<n;i++){const a=p[i],q=p[(i+1)%n],dx=q[0]-a[0],dy=q[1]-a[1],l=Math.hypot(dx,dy);if(l<.05)continue;const nx=sg*dy/l,ny=-sg*dx/l,A=[a[0],0,-a[1]],B=[q[0],0,-q[1]],A2=[a[0],h,-a[1]],B2=[q[0],h,-q[1]];
-    [A,B,B2,A,B2,A2].forEach(v=>{P.push(v[0],v[1],v[2]);C.push(cw[0],cw[1],cw[2]);N.push(nx,0,-ny)})}
-   try{const tr=THREE.ShapeUtils.triangulateShape(p.map(v=>new V2(v[0],v[1])),[]);for(const f of tr)for(const k of f){const v=p[k];P.push(v[0],h,-v[1]);C.push(cr[0],cr[1],cr[2]);N.push(0,1,0)}}catch(e){}}
+ while((world.ri||0)<G.bb.length){const bt=G.bb[world.ri||0];world.ri=(world.ri||0)+1;
+  const P=[],C=[],N=[],V2=THREE.Vector2,col=c=>[(c>>16&255)/255,(c>>8&255)/255,(c&255)/255],area=p=>{let a=0;for(let i=0;i<p.length;i++){const q=p[(i+1)%p.length];a+=p[i][0]*q[1]-q[0]*p[i][1]}return a},
+  tris=(p,ho,y,c,ny)=>{try{const f=THREE.ShapeUtils.triangulateShape(p.map(v=>new V2(v[0],v[1])),ho.map(r=>r.map(v=>new V2(v[0],v[1])))),pts=p.concat(...ho);for(const t of f)for(const k of t){const v=pts[k];P.push(v[0],y,-v[1]);C.push(c[0],c[1],c[2]);N.push(0,ny,0)}}catch(e){}},
+  walls=(p,sg,cw,h)=>{const n=p.length;for(let i=0;i<n;i++){const a=p[i],q=p[(i+1)%n],dx=q[0]-a[0],dy=q[1]-a[1],l=Math.hypot(dx,dy);if(l<.05)continue;const nx=sg*dy/l,ny=-sg*dx/l,A=[a[0],0,-a[1]],B=[q[0],0,-q[1]],A2=[a[0],h,-a[1]],B2=[q[0],h,-q[1]];[A,B,B2,A,B2,A2].forEach(v=>{P.push(v[0],v[1],v[2]);C.push(cw[0],cw[1],cw[2]);N.push(nx,0,-ny)})}};
+  for(const a of bt.a)tris(a.p,a.ho,.012,col(a.c),1);
+  for(const b of bt.b){const ar=area(b.p);if(Math.abs(ar)<12)continue;const cw=col(b.c),cr=cw.map(v=>v*.78);walls(b.p,ar>0?1:-1,cw,b.h);for(const hh of b.ho)walls(hh,area(hh)>0?-1:1,cw,b.h);tris(b.p,b.ho,b.h,cr,1)}
   if(!P.length)continue;const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.Float32BufferAttribute(P,3));g.setAttribute("color",new THREE.Float32BufferAttribute(C,3));g.setAttribute("normal",new THREE.Float32BufferAttribute(N,3));
   world.g.add(new THREE.Mesh(g,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})))}
- if(G.bb.length){if(world.procB)world.procB.visible=false;world.info=G.bn+" real buildings"}}
+ if(G.bn+G.be>0){if(world.procB)world.procB.visible=false;world.info=G.bn+" real"+(G.be?" + "+G.be+" estimated":"")+" buildings"}}
 G.onBld=realBuildings;
 function envUpd(c){const hs=[];for(const a of G.appr){const dx=a.x-c.x,dy=a.y-c.y,d=dx*dx+dy*dy;if(d<120*120)hs.push([d,a.s])}hs.sort((p,q)=>p[0]-q[0]);
  world.heads.forEach((H,i)=>{const e=hs[i];if(!e){H.g.visible=false;return}const s=e[1],st=sigState(s.b,s),d=s.len-s.b.zo-7.5,l=s.w/2+.8;H.g.visible=true;H.g.position.set(s.a.x+s.ux*d+s.rx*l,0,-(s.a.y+s.uy*d+s.ry*l));H.g.rotation.y=Math.atan2(-s.ux,s.uy);
