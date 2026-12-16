@@ -139,7 +139,7 @@ video,canvas.pv,img.pv{max-width:100%;border-radius:6px;background:#000}
 
 <section class="tab on" id="fleet"><div class="grid">
  <div class="card"><h2>Live map — Casablanca</h2>
-  <label style="display:inline-flex;gap:6px;margin:0;align-items:center"><input type="checkbox" id="fol" checked>Follow selected car</label><span class="note" id="simst" style="margin-left:12px"></span><div id="map" aria-label="Live fleet map"></div>
+  <label style="display:inline-flex;gap:6px;margin:0;align-items:center"><input type="checkbox" id="fol" checked>Follow selected car</label><label style="display:inline-flex;gap:6px;margin:0 0 0 12px;align-items:center"><input type="checkbox" id="rdv" checked>Show simulated roads</label><span class="note" id="simst" style="margin-left:12px"></span><div id="map" aria-label="Live fleet map"></div>
   <table><thead><tr><th>Car</th><th>Status</th><th>Speed</th><th>Limit</th></tr></thead><tbody id="cars"></tbody></table></div>
  <div class="card"><h2 id="ct">Select a car</h2>
   <div class="row"><input id="plin" maxlength="14" placeholder="Plate number" aria-label="Plate number" style="width:150px;text-transform:uppercase"><button class="b g" id="bpl">Set plate</button><span class="note" style="margin:0">shown on the 3D car, map and lists</span></div>
@@ -328,7 +328,7 @@ function move(e,dt){if(!e.seg)return;const v=e.speed/3.6,L=2.6+v*.45,t=ahead(e,L
 function roadTarget(c){const s=c.seg;if(!s)return 0;const nx=c.plan[0],e=s.len-c.d;
  const cr=nx?s.ux*nx.uy-s.uy*nx.ux:0,dp=nx?s.ux*nx.ux+s.uy*nx.uy:1,ang=Math.abs(Math.atan2(cr,dp));
  if(ang>.45&&e<45){c.autoSig=cr>0?"L":"R";c.sigT=3}else if(c.sigT>0)c.sigT--;
- const g=slopeOf(s),lim=s.limit*(c.stolen?1.35:1)*(g>.04?Math.max(.6,1-(g-.04)*5):1);c._dec=Math.max(1.1,2.2+Math.min(0,g)*8);const vn=ang<.26?lim:ang<.8?22:ang<1.9?12:9;
+ const g=slopeOf(s),lim=s.limit*(c.stolen?1.35:1)*(g>.04?Math.max(.6,1-(g-.04)*5):1)*(G.grip||1);c._dec=Math.max(1.1,2.2+Math.min(0,g)*8);const vn=ang<.26?lim:ang<.8?22:ang<1.9?12:9;
  let v=Math.min(lim,vn+Math.sqrt(2*c._dec*Math.max(0,e-3))*3.6),gap=1e9,ls=0;
  for(const o of sim){if(o===c||!o.seg)continue;let g=1e9;if(o.seg===s&&o.d>c.d)g=o.d-c.d;else if(nx&&o.seg===nx)g=e+o.d;if(g<gap){gap=g;ls=o.speed}}
  if(gap<35)v=Math.min(v,Math.max(0,ls*(gap-6)/22));v=Math.min(v,ctlLimit(c,s,e),pedLimit(c));return Math.max(0,v)}
@@ -336,17 +336,39 @@ function ambientTick(){for(const a of ambient){a.target=roadTarget(a);const d=a.
 function initTraffic(){const pal=[0xd8d8d8,0x2c3e50,0xa93226,0x1e8449,0xf4d03f,0x7f8c8d,0x34495e,0xecf0f1,0x6c3483];
  for(let i=0;i<26;i++){const a={amb:true,speed:0,target:0,brake:0,col:pal[i%pal.length],plan:[]};ambient.push(a);sim.push(a);placeOn(a);a.speed=a.seg.limit*.5}
  cars.forEach(c=>{placeOn(c);c.speed=c.on?c.seg.limit*.5:0;c.target=c.speed})}
-async function loadRoads(){setSim("Getting your live GPS position…");await locate();setSim("Loading roads from OpenStreetMap…");
- try{const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),40000);
-  const ar='(around:2200,'+LAT0+','+LNG0+')',q='[out:json][timeout:30];(way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street)(_link)?$"]'+ar+';node["highway"~"^(traffic_signals|stop|give_way|crossing)$"]'+ar+';);out geom;';
-  let r;for(const u of["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"]){try{r=await fetch(u,{method:"POST",body:"data="+encodeURIComponent(q),signal:ctl.signal});if(r.ok)break}catch(e){}}clearTimeout(tm);if(!r)throw new Error("no response");
-  if(!r.ok)throw new Error("HTTP "+r.status);const j=await r.json();
-  const ctlN={};j.elements.forEach(w=>{if(w.type=="node"){const t=w.tags||{},h=t.highway;ctlN[w.id]=h=="traffic_signals"?{k:"signal"}:h=="stop"?{k:"stop"}:h=="give_way"?{k:"yield"}:h=="crossing"?(/traffic_signals/.test(t.crossing||"")||t["crossing:signals"]=="yes"?{k:"signal",mid:1}:{k:"crossing"}):null;return}if(w.type!="way"||!w.geometry||!w.nodes)return;const t=w.tags||{},hw=t.highway;if(!HWT[hw])return;
-   let ow=(t.oneway=="yes"||t.oneway=="true"||t.oneway=="1")?1:t.oneway=="-1"?-1:0;if(!ow&&(t.junction=="roundabout"||(hw=="motorway"&&t.oneway!="no")))ow=1;
-   addWay(hw,ow,parseInt(t.maxspeed)||0,t.name||"",w.geometry.map((g,i)=>[w.nodes[i],(g.lon-LNG0)*MX,(g.lat-LAT0)*MY]))});
-  for(const id in ctlN){const n=G.nodes.get(+id),d=ctlN[id];if(n&&d){n.ctl=d.k;if(d.mid)n.mid=1}}if(G.segs.length<80)throw new Error("too few roads");G.src="OpenStreetMap roads"}
- catch(e){G.nodes.clear();G.segs.length=0;G.und.length=0;gridRoads();G.src="built-in street grid (OpenStreetMap unreachable)"}
- G.ready=true;setupCtl();initTraffic();initPeds();if(NIGHT)cars.forEach(c=>c.hl=true);setSim(simInfo());alertLog("Road network ready: "+G.src+" · "+G.ctl.length+" traffic controls");loadElev()}
+const OVP=["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter","https://overpass.private.coffee/api/interpreter","https://lz4.overpass-api.de/api/interpreter"];
+async function ovp(q,ms){for(const u of OVP){const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),ms);try{const r=await fetch(u,{method:"POST",body:"data="+encodeURIComponent(q),signal:ctl.signal});clearTimeout(tm);if(r.ok){const j=await r.json();if(j&&j.elements)return j}}catch(e){clearTimeout(tm)}}return null}
+const bbox=R=>(LAT0-R/MY).toFixed(5)+","+(LNG0-R/MX).toFixed(5)+","+(LAT0+R/MY).toFixed(5)+","+(LNG0+R/MX).toFixed(5);
+async function fetchRoads(){const key="roads2:"+LAT0.toFixed(3)+","+LNG0.toFixed(3);
+ try{const c=JSON.parse(localStorage.getItem(key)||"null");if(c&&c.length>40)return{els:c,cached:1}}catch(e){}
+ for(const R of[1500,900,500]){setSim("Downloading the real roads around you (radius "+R+" m)…");
+  const j=await ovp('[out:json][timeout:25];way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street)(_link)?$"]('+bbox(R)+');out geom;',22000);
+  if(j&&j.elements.length>=20){let els=j.elements;setSim("Downloading signals, stop signs and crossings…");const k=await ovp('[out:json][timeout:20];node["highway"~"^(traffic_signals|stop|give_way|crossing)$"]('+bbox(R)+');out;',15000);if(k)els=els.concat(k.elements);try{localStorage.setItem(key,JSON.stringify(els))}catch(e){}return{els,R}}}
+ return null}
+function roadsFailed(){G.ready=false;$("simst").innerHTML='⚠ Could not download the real roads (network or Overpass blocked). Cars are paused so they never drive off-road. <button class="b g" id="rrty" style="padding:2px 8px">Retry</button> <button class="b g" id="rgrid" style="padding:2px 8px">Demo grid (not real roads)</button>';
+ $("rrty").onclick=()=>loadRoads();$("rgrid").onclick=()=>{G.nodes.clear();G.segs.length=0;G.und.length=0;gridRoads();G.src="built-in street grid (demo, not real roads)";finishRoads()}}
+function drawRoads(){if(G.rl)G.rl.remove();const lines=G.und.map(u=>[[LAT0+u.ay/MY,LNG0+u.ax/MX],[LAT0+u.by/MY,LNG0+u.bx/MX]]);G.rl=L.polyline(lines,{weight:2,color:"#0E6BA8",opacity:.5,interactive:false,renderer:L.canvas()});if(!$("rdv")||$("rdv").checked)G.rl.addTo(map)}
+let ambMk=[];
+function finishRoads(){G.ready=true;setupCtl();initTraffic();initPeds();if(NIGHT)cars.forEach(c=>c.hl=true);
+ ambMk.forEach(m=>m.remove());ambMk=ambient.map(a=>L.circleMarker([0,0],{radius:4,color:"#fff",weight:1,fillColor:"#"+a.col.toString(16).padStart(6,"0"),fillOpacity:1,interactive:false}).addTo(map));
+ drawRoads();setSim(simInfo());alertLog("Road network ready: "+G.src+" · "+G.ctl.length+" traffic controls");loadElev();loadWeather()}
+async function loadRoads(){setSim("Getting your live GPS position…");if(!G.gpsTried){G.gpsTried=1;await locate()}
+ G.nodes.clear();G.segs.length=0;G.und.length=0;
+ const res=await fetchRoads();if(!res){roadsFailed();return}
+ const ctlN={};
+ res.els.forEach(w=>{if(w.type=="node"){const t=w.tags||{},h=t.highway;ctlN[w.id]=h=="traffic_signals"?{k:"signal"}:h=="stop"?{k:"stop"}:h=="give_way"?{k:"yield"}:h=="crossing"?(/traffic_signals/.test(t.crossing||"")||t["crossing:signals"]=="yes"?{k:"signal",mid:1}:{k:"crossing"}):null;return}
+  if(w.type!="way"||!w.geometry||!w.nodes)return;const t=w.tags||{},hw=t.highway;if(!HWT[hw])return;
+  let ow=(t.oneway=="yes"||t.oneway=="true"||t.oneway=="1")?1:t.oneway=="-1"?-1:0;if(!ow&&(t.junction=="roundabout"||(hw=="motorway"&&t.oneway!="no")))ow=1;
+  addWay(hw,ow,parseInt(t.maxspeed)||0,t.name||"",w.geometry.map((g,i)=>[w.nodes[i],(g.lon-LNG0)*MX,(g.lat-LAT0)*MY]))});
+ for(const id in ctlN){const n=G.nodes.get(+id),d=ctlN[id];if(n&&d){n.ctl=d.k;if(d.mid)n.mid=1}}
+ if(G.segs.length<40){try{Object.keys(localStorage).filter(k=>k.startsWith("roads2:")).forEach(k=>localStorage.removeItem(k))}catch(e){}roadsFailed();return}
+ G.src="OpenStreetMap roads"+(res.cached?" (cached)":"");finishRoads()}
+async function loadWeather(){try{const r=await fetch("https://api.open-meteo.com/v1/forecast?latitude="+LAT0.toFixed(4)+"&longitude="+LNG0.toFixed(4)+"&current=temperature_2m,precipitation,weather_code,wind_speed_10m,is_day"),j=(await r.json()).current,code=j.weather_code;
+  G.wx={t:j.temperature_2m,w:j.wind_speed_10m,code,rain:j.precipitation>.1||(code>=51&&code<=67)||(code>=80&&code<=99),fog:code==45||code==48,day:j.is_day==1};
+  G.grip=G.wx.fog?.75:G.wx.rain?.85:1;
+  if(G.wx.rain){for(let k=peds.length-1;k>=0;k--)if(Math.random()<.6){if(pedMk[k])pedMk[k].remove();peds.splice(k,1);pedMk.splice(k,1)}}
+  alertLog("Weather now: "+(G.wx.rain?"rain":G.wx.fog?"fog":"clear")+", "+Math.round(G.wx.t)+" °C, wind "+Math.round(G.wx.w)+" km/h"+(G.grip<1?" · traffic slowed":""))}catch(e){G.wx=null}
+ setSim(simInfo())}
 
 // ===== Live GPS, time of day, traffic control, pedestrians, terrain =====
 const _H=new Date().getHours()+new Date().getMinutes()/60,NIGHT=_H<6.5||_H>=19.5;
@@ -389,7 +411,7 @@ function pedStep(p,dt){const s=p.seg,n=s.b,zo=n.zo||0,dC=s.len-zo;
   if(p.cs!==s&&p.d>=dC&&(n.ctl=="crossing"||n.ctl=="signal")){p.cs=s;if(Math.random()<.75){p.d=dC;p.st="wait";p.t=0}}
   if(p.d>=s.len){const o=n.out.filter(x=>x.b!==s.a&&walkable(x)),ns=o.length?o[Math.floor(Math.random()*o.length)]:n.out.find(walkable);if(ns){p.seg=ns;p.d=0;p.cs=null;p.off=p.sd*(ns.w/2+PEDH)}else p.d=s.len-.1}}
  pedPos(p)}
-function updMapEnv(){peds.forEach((p,i)=>{if(pedMk[i])pedMk[i].setLatLng([LAT0+p.y/MY,LNG0+p.x/MX])});
+function updMapEnv(){ambient.forEach((a,i)=>{if(ambMk[i])ambMk[i].setLatLng([LAT0+a.y/MY,LNG0+a.x/MX])});peds.forEach((p,i)=>{if(pedMk[i])pedMk[i].setLatLng([LAT0+p.y/MY,LNG0+p.x/MX])});
  if(++_sc%10==0)for(const n of G.ctl){if(n.ctl!="signal"||!n.mk)continue;const st=sigState(n,n.inn[0]),col=st=="G"?"#22c55e":st=="Y"?"#f59e0b":"#ef4444";if(n._c!==col){n._c=col;n.mk.setStyle({fillColor:col})}}}
 function elev(x,y){if(G.syn)return 22*Math.sin(x/260)+18*Math.cos(y/340)+10*Math.sin((x+y)/150);const e=G.el;if(!e)return 0;
  const fx=Math.min(e.N,Math.max(0,(x+e.R)/(2*e.R)*e.N)),fy=Math.min(e.N,Math.max(0,(y+e.R)/(2*e.R)*e.N)),i=Math.min(e.N-1,Math.floor(fx)),j=Math.min(e.N-1,Math.floor(fy)),tx=fx-i,ty=fy-j,W=e.N+1,v=e.v;
@@ -401,7 +423,7 @@ async function loadElev(){const N=20,R=2300;
   G.el={N,R,v};G.elS="real elevation (Open-Meteo)"}
  catch(e){G.el=null;if(G.src.startsWith("built-in")){G.syn=1;G.elS="synthetic hills (offline demo)"}else G.elS="flat (elevation service unreachable)"}
  G.segs.forEach(s=>delete s._g);setSim(simInfo());alertLog("Terrain: "+G.elS+(G.el?" · relief "+Math.round(Math.max(...G.el.v)-Math.min(...G.el.v))+" m":""))}
-function simInfo(){const k=a=>G.ctl.filter(n=>n.ctl==a).length;return "Roads: "+G.src+" · "+G.und.length+" segments · "+ambient.length+" vehicles · "+k("signal")+" traffic lights · "+k("stop")+" stop signs · "+k("yield")+" give-way · "+k("crossing")+" crossings · "+peds.length+" pedestrians · "+(G.gps?"GPS live (±"+Math.round(G.gps.acc)+" m)":"GPS unavailable, using Casablanca agency")+" · terrain: "+(G.elS||"loading…")}
+function simInfo(){const k=a=>G.ctl.filter(n=>n.ctl==a).length;return "Roads: "+G.src+" · "+G.und.length+" segments · "+ambient.length+" vehicles · "+k("signal")+" traffic lights · "+k("stop")+" stop signs · "+k("yield")+" give-way · "+k("crossing")+" crossings · "+peds.length+" pedestrians · "+"weather: "+(G.wx?(G.wx.rain?"rain":G.wx.fog?"fog":"clear")+" "+Math.round(G.wx.t)+"°C":"n/a")+" · "+(G.gps?"GPS live (±"+Math.round(G.gps.acc)+" m)":"GPS unavailable, using Casablanca agency")+" · terrain: "+(G.elS||"loading…")}
 let lastS=performance.now(),lastM=0;
 function simLoop(now){requestAnimationFrame(simLoop);const dt=Math.min(.1,(now-lastS)/1000);lastS=now;if(!G.ready)return;
  for(const e of sim)if(e.amb||e.on)move(e,dt);for(const p of peds)pedStep(p,dt);
@@ -870,7 +892,7 @@ const tagEl=id=>tagEls[id]||(tagEls[id]=$("tags").appendChild(Object.assign(docu
   o.w.rotation.z+=(o.s||-1)*c.speed*.004;if(o.f)o.g.rotation.y=-c.steer*Math.PI/180*.8});
  const st=viewMode=="street"&&G.ready;
  if(st&&!world.built){buildWorld();setSim(simInfo()+" · "+world.info)}
- world.g.visible=st;fl.visible=!st;S.background=st?skyC:null;S.fog=st?fogS:null;
+ world.g.visible=st;fl.visible=!st;if(G.wx&&!G._wxd){G._wxd=1;const col=G.wx.rain||G.wx.fog?0x8a96a3:(!G.wx.day?0x141c30:null);if(col!=null){skyC.setHex(col);fogS.color.setHex(col)}if(G.wx.fog){fogS.near=15;fogS.far=90}else if(G.wx.rain){fogS.near=40;fogS.far=170}}S.background=st?skyC:null;S.fog=st?fogS:null;
  if(st){pitchG.rotation.z+=(Math.atan(c.seg?slopeOf(c.seg):0)-pitchG.rotation.z)*.05;const th=c.h-Math.PI/2;world.g.rotation.y=th;tmpV.set(c.x,0,-c.y).applyAxisAngle(Yax,th);world.g.position.set(-tmpV.x,0,-tmpV.z);updatePool(c)}
  const fw=focus&&wheels.find(o=>o.id==focus);
  if(fw){t1.copy(fw.g.position);t2.set(t1.x+.5,t1.y+.3,t1.z+fw.k*1.25)}else if(st&&!preset){t1.set(6,1,0);t2.set(-9.5*Math.cos(sY),3.4,9.5*Math.sin(sY))}else if(preset){t1.set(...preset.l);t2.set(...preset.p)}else{t1.set(0,.75,0);t2.set(Math.cos(yaw)*camR,2.3,Math.sin(yaw)*camR)}
@@ -1413,5 +1435,5 @@ auth.onAuthStateChanged(async u=>{unsubs.forEach(f=>f());unsubs=[];user=u;$("log
   const al=await db.collection("fleet_alerts").orderBy("at","desc").limit(30).get();
   al.docs.reverse().forEach(d=>{const x=d.data();addLi(x.text,x.level,x.at&&x.at.toDate())})}
  catch(e){setSync("Sync blocked: "+e.code,"bad")}});
-renderClients();renderPay();pick(0);setInterval(tick,1000);addLi("System ready (simulated telemetry)");requestAnimationFrame(simLoop);loadRoads();
+renderClients();renderPay();pick(0);setInterval(tick,1000);addLi("System ready (simulated telemetry)");requestAnimationFrame(simLoop);if($("rdv"))$("rdv").onchange=()=>{if(G.rl){$("rdv").checked?G.rl.addTo(map):G.rl.remove()}};loadRoads();
 </script></body></html>
