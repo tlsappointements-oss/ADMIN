@@ -423,7 +423,7 @@ async function loadElev(){const N=20,R=2300;
   G.el={N,R,v};G.elS="real elevation (Open-Meteo)"}
  catch(e){G.el=null;if(G.src.startsWith("built-in")){G.syn=1;G.elS="synthetic hills (offline demo)"}else G.elS="flat (elevation service unreachable)"}
  G.segs.forEach(s=>delete s._g);setSim(simInfo());alertLog("Terrain: "+G.elS+(G.el?" · relief "+Math.round(Math.max(...G.el.v)-Math.min(...G.el.v))+" m":""))}
-function simInfo(){const k=a=>G.ctl.filter(n=>n.ctl==a).length;return "Roads: "+G.src+" · "+G.und.length+" segments · "+ambient.length+" vehicles · "+k("signal")+" traffic lights · "+k("stop")+" stop signs · "+k("yield")+" give-way · "+k("crossing")+" crossings · "+peds.length+" pedestrians · "+(G.bprog?G.bprog+" · ":"")+(G.bb?G.bn+" real"+(G.be?" + "+G.be+" estimated":"")+" buildings":"buildings loading…")+" · "+"weather: "+(G.wx?(G.wx.rain?"rain":G.wx.fog?"fog":"clear")+" "+Math.round(G.wx.t)+"°C":"n/a")+" · "+(G.gps?"GPS live (±"+Math.round(G.gps.acc)+" m)":"GPS unavailable, using Casablanca agency")+" · terrain: "+(G.elS||"loading…")}
+function simInfo(){const k=a=>G.ctl.filter(n=>n.ctl==a).length;return "Roads: "+G.src+" · "+G.und.length+" segments · "+ambient.length+" vehicles · "+k("signal")+" traffic lights · "+k("stop")+" stop signs · "+k("yield")+" give-way · "+k("crossing")+" crossings · "+peds.length+" pedestrians · "+(G.bprog?G.bprog+" · ":"")+(G.bb?G.bn+(G.ras?" buildings from live map tiles":" real")+(G.be?" + "+G.be+" estimated":"")+(G.ras?"":" buildings"):"buildings loading…")+" · "+"weather: "+(G.wx?(G.wx.rain?"rain":G.wx.fog?"fog":"clear")+" "+Math.round(G.wx.t)+"°C":"n/a")+" · "+(G.gps?"GPS live (±"+Math.round(G.gps.acc)+" m)":"GPS unavailable, using Casablanca agency")+" · terrain: "+(G.elS||"loading…")}
 
 // ===== Real buildings, parks and water from OpenStreetMap (3x3 tiles of 600 m) =====
 const PALB=[0xe9e4d8,0xdcd5c4,0xcfc6b0,0xe2d9c8,0xbfb6a5,0xd8d2c7,0xc9bfae,0xeee9df,0xd9c9b0,0xc8d0d4];
@@ -461,10 +461,63 @@ function estimateBuildings(lus,tileCnt){const out=[],cell=40,grid=new Map(),K=(i
    if(!pts.every(q=>inShape(q[0],q[1],sh)))continue;const ok=Math.round(px/10)+","+Math.round(py/10);if(occ.has(ok))continue;occ.add(ok);
    out.push({p:pts,ho:[],h:(cfg[0]+Math.floor(r()*(cfg[1]-cfg[0]+1)))*3.2,c:cfg[2]})}}
  return out}
+// ===== Environment read from the live map tiles (what you see on the map = what gets built) =====
+const D4=[[1,0],[-1,0],[0,1],[0,-1]],D8=D4.concat([[1,1],[1,-1],[-1,1],[-1,-1]]);
+const PAL_G=[[205,235,176],[200,250,204],[173,209,158],[170,224,203],[170,203,175]];
+const nearC=(r,g,b,c,t)=>{const x=r-c[0],y=g-c[1],z=b-c[2];return x*x+y*y+z*z<=t*t};
+function classifyRGBA(d,W,H){const cls=new Uint8Array(W*H),B=[217,208,201],Wt=[170,211,223];
+ for(let i=0,p=0;i<d.length;i+=4,p++){if(d[i+3]<200)continue;const r=d[i],g=d[i+1],b=d[i+2];let c=0;
+  if(nearC(r,g,b,B,8))c=1;else if(nearC(r,g,b,Wt,8))c=2;else for(const q of PAL_G)if(nearC(r,g,b,q,8)){c=3;break}cls[p]=c}
+ const out=cls.slice();for(let y=0;y<H;y++)for(let x=0;x<W;x++){const p=y*W+x;if(cls[p]===0)continue;for(const e of D8){const nx=x+e[0],ny=y+e[1];if(nx>=0&&ny>=0&&nx<W&&ny<H&&out[ny*W+nx]===0&&cls[ny*W+nx]===0)out[ny*W+nx]=cls[p]}}
+ return out}
+function dpLine(pts,tol){if(pts.length<3)return pts;const a=pts[0],b=pts[pts.length-1],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;let md=-1,mi=0;for(let i=1;i<pts.length-1;i++){const d=Math.abs((pts[i][0]-a[0])*dy-(pts[i][1]-a[1])*dx)/l;if(d>md){md=d;mi=i}}
+ if(md>tol){const L=dpLine(pts.slice(0,mi+1),tol),R=dpLine(pts.slice(mi),tol);return L.slice(0,-1).concat(R)}return[a,b]}
+function simplifyRing(r,tol){const n=r.length,q=[];for(let i=0;i<n;i++){const a=r[(i+n-1)%n],b=r[i],c=r[(i+1)%n];if((b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0])!==0)q.push(b)}
+ if(q.length<4)return q;let fi=0,fd=-1;for(let i=1;i<q.length;i++){const d=(q[i][0]-q[0][0])**2+(q[i][1]-q[0][1])**2;if(d>fd){fd=d;fi=i}}
+ return dpLine(q.slice(0,fi+1),tol).slice(0,-1).concat(dpLine(q.slice(fi).concat([q[0]]),tol).slice(0,-1))}
+function traceClass(cls,W,H,k,minPx){const lab=new Int32Array(W*H),V=W+1,rings=[],st=[];let nl=0;
+ const m=(x,y)=>x>=0&&y>=0&&x<W&&y<H&&cls[y*W+x]===k;
+ for(let y0=0;y0<H;y0++)for(let x0=0;x0<W;x0++){const p0=y0*W+x0;if(cls[p0]!==k||lab[p0])continue;nl++;lab[p0]=nl;st.length=0;st.push(x0,y0);const px=[];
+  while(st.length){const y=st.pop(),x=st.pop();px.push(x,y);for(const e of D4){const nx=x+e[0],ny=y+e[1];if(nx>=0&&ny>=0&&nx<W&&ny<H){const q=ny*W+nx;if(cls[q]===k&&!lab[q]){lab[q]=nl;st.push(nx,ny)}}}}
+  if(px.length/2<minPx)continue;
+  const ed=new Map(),add=(ax,ay,bx,by)=>{const key=ay*V+ax;let l=ed.get(key);if(!l)ed.set(key,l=[]);l.push(bx,by)};
+  for(let i=0;i<px.length;i+=2){const x=px[i],y=px[i+1];if(!m(x,y-1))add(x,y,x+1,y);if(!m(x+1,y))add(x+1,y,x+1,y+1);if(!m(x,y+1))add(x+1,y+1,x,y+1);if(!m(x-1,y))add(x,y+1,x,y)}
+  let best=null,bestA=0;
+  for(const [key,list] of ed){while(list.length){const sx=key%V,sy=Math.floor(key/V),ring=[[sx,sy]];let cx=sx,cy=sy;
+    for(;;){const l=ed.get(cy*V+cx);if(!l||!l.length)break;const ny=l.pop(),nx=l.pop();cx=nx;cy=ny;if(cx===sx&&cy===sy)break;ring.push([cx,cy])}
+    let a=0;for(let i=0;i<ring.length;i++){const q=ring[(i+1)%ring.length];a+=ring[i][0]*q[1]-q[0]*ring[i][1]}if(a>bestA){bestA=a;best=ring}}}
+  if(best)rings.push(best)}
+ return rings}
+// d: RGBA pixels, W x H, toLocal(px,py)->[x,y] in metres
+function envFromRGBA(d,W,H,toLocal){const cls=classifyRGBA(d,W,H),b=[],a=[];
+ const area=p=>{let s=0;for(let i=0;i<p.length;i++){const q=p[(i+1)%p.length];s+=p[i][0]*q[1]-q[0]*p[i][1]}return Math.abs(s)/2};
+ for(const r of traceClass(cls,W,H,1,6)){const p=simplifyRing(r,.9).map(v=>toLocal(v[0],v[1]));if(p.length<3)continue;const ar=area(p);if(ar<15)continue;
+  let cx=0,cy=0;p.forEach(v=>{cx+=v[0];cy+=v[1]});cx/=p.length;cy/=p.length;const rr=rnd((Math.round(cx*7)*73856093)^(Math.round(cy*7)*19349663));
+  const fl=ar<50?1+Math.floor(rr()*2):ar<200?2+Math.floor(rr()*3):3+Math.floor(rr()*4);
+  b.push({p,ho:[],h:fl*3.2+.6,c:PALB[Math.floor(rr()*PALB.length)]})}
+ for(const k of[2,3])for(const r of traceClass(cls,W,H,k,150)){const p=simplifyRing(r,2).map(v=>toLocal(v[0],v[1]));if(p.length<3)continue;if(area(p)<(k==2?300:200))continue;a.push({p,ho:[],c:k==2?0x6fa8d6:0x9cc48a})}
+ return{b,a}}
+async function loadEnvRaster(){
+ try{const Z=17,n2=2**Z,gx=lon=>(lon+180)/360*256*n2,gy=lat=>(1-Math.log(Math.tan(lat*Math.PI/180)+1/Math.cos(lat*Math.PI/180))/Math.PI)/2*256*n2,
+  lonOf=x=>x/(256*n2)*360-180,latOf=y=>Math.atan(Math.sinh(Math.PI*(1-2*y/(256*n2))))*180/Math.PI,R=900,
+  tx0=Math.floor(gx(LNG0-R/MX)/256),tx1=Math.floor(gx(LNG0+R/MX)/256),ty0=Math.floor(gy(LAT0+R/MY)/256),ty1=Math.floor(gy(LAT0-R/MY)/256),TW=tx1-tx0+1,TH=ty1-ty0+1,tot=TW*TH;
+  const cv=document.createElement("canvas");cv.width=TW*256;cv.height=TH*256;const ctx=cv.getContext("2d",{willReadFrequently:true}),jobs=[];for(let ty=ty0;ty<=ty1;ty++)for(let tx=tx0;tx<=tx1;tx++)jobs.push([tx,ty]);
+  jobs.sort((a,b)=>Math.hypot(a[0]-(tx0+tx1)/2,a[1]-(ty0+ty1)/2)-Math.hypot(b[0]-(tx0+tx1)/2,b[1]-(ty0+ty1)/2));
+  let done=0,ok=0;const one=()=>new Promise(res=>{const j=jobs.shift();if(!j)return res(0);const im=new Image();im.crossOrigin="anonymous";
+   im.onload=()=>{try{ctx.drawImage(im,(j[0]-tx0)*256,(j[1]-ty0)*256);ok++}catch(e){}done++;G.bprog="reading map tiles "+done+"/"+tot;setSim(simInfo());res(1)};im.onerror=()=>{done++;res(1)};im.src="https://tile.openstreetmap.org/"+Z+"/"+j[0]+"/"+j[1]+".png"});
+  await Promise.all(Array.from({length:6},async()=>{while(jobs.length)await one()}));
+  if(ok<tot*.6)return null;
+  G.bprog="analysing map (buildings, water, parks)…";setSim(simInfo());await new Promise(r=>setTimeout(r,30));
+  const data=ctx.getImageData(0,0,cv.width,cv.height).data;
+  const env=envFromRGBA(data,cv.width,cv.height,(px,py)=>[(lonOf(tx0*256+px)-LNG0)*MX,(latOf(ty0*256+py)-LAT0)*MY]);
+  env.tiles=ok+"/"+tot;return env}catch(e){return null}}
 async function loadBuildings(){G.bb=[];G.bn=0;G.be=0;G.ba=0;if(G.bl)G.bl.remove();G.bl=L.layerGroup();G.cvr=G.cvr||L.canvas();if($("bdv")&&$("bdv").checked)G.bl.addTo(map);
- const key="bld2:"+LAT0.toFixed(3)+","+LNG0.toFixed(3);
+ const key="bld3:"+LAT0.toFixed(3)+","+LNG0.toFixed(3);
  const add=(bt,est)=>{G.bb.push(bt);if(est)G.be+=bt.b.length;else{G.bn+=bt.b.length;bt.b.forEach(b=>L.polygon([b.p].concat(b.ho).map(r=>r.map(v=>[LAT0+v[1]/MY,LNG0+v[0]/MX])),{renderer:G.cvr,weight:.6,color:"#7a6f5a",fillColor:"#c9bfae",fillOpacity:.55,interactive:false}).addTo(G.bl))}G.ba+=bt.a.length;if(G.onBld)G.onBld();setSim(simInfo())};
- try{const c=JSON.parse(localStorage.getItem(key)||"null");if(c&&c.length){c.forEach(x=>add(x.bt,x.est));return}}catch(e){}
+ try{const c=JSON.parse(localStorage.getItem(key)||"null");if(c&&c.length){G.ras=c.some(x=>x.bt.ras);c.forEach(x=>add(x.bt,x.est));return}}catch(e){}
+ {const env=await loadEnvRaster();G.bprog="";
+  if(env&&env.b.length+env.a.length>0){G.ras=true;const bt={b:env.b,a:env.a,ras:1};add(bt,0);alertLog("Environment read from the live map: "+env.b.length+" buildings, "+env.a.length+" water/park areas ("+env.tiles+" map tiles)");try{localStorage.setItem(key,JSON.stringify([{bt,est:0}]))}catch(e){}return}
+  alertLog("Could not read the map tiles (blocked or offline); falling back to OpenStreetMap vector data")}
  const T=600,h=T/2,tiles=[],keep=[],tileCnt={};for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)tiles.push([i,j]);tiles.sort((a,b)=>Math.hypot(a[0],a[1])-Math.hypot(b[0],b[1]));
  const bbx=(x0,y0,x1,y1)=>(LAT0+y0/MY).toFixed(5)+","+(LNG0+x0/MX).toFixed(5)+","+(LAT0+y1/MY).toFixed(5)+","+(LNG0+x1/MX).toFixed(5);
  let ok=0,nEl=0;
@@ -853,7 +906,7 @@ function updatePool(c){const cand=[];for(const e of sim){if(e===c)continue;const
  for(let i=0;i<n;i++){const e=cand[i][1],p=pool[i];p.g.visible=true;p.g.position.set(e.x,0,-e.y);p.g.rotation.y=Math.PI/2-e.h;p.bm.color.setHex(e.amb?e.col:e.color);p.tm.color.setHex((e.amb?e.brake:e.brake>5)?0xff2020:0x5a0000)}
  for(let i=n;i<pool.length;i++)pool[i].g.visible=false;if(world.built&&world.heads)envUpd(c)}
 function realBuildings(){if(!world.built||!G.bb)return;
- while((world.ri||0)<G.bb.length){const bt=G.bb[world.ri||0];world.ri=(world.ri||0)+1;
+ while((world.ri||0)<G.bb.length){const bt=G.bb[world.ri||0];world.ri=(world.ri||0)+1;if(G.ras&&!bt.ras)continue;
   const P=[],C=[],N=[],V2=THREE.Vector2,col=c=>[(c>>16&255)/255,(c>>8&255)/255,(c&255)/255],area=p=>{let a=0;for(let i=0;i<p.length;i++){const q=p[(i+1)%p.length];a+=p[i][0]*q[1]-q[0]*p[i][1]}return a},
   tris=(p,ho,y,c,ny)=>{try{const f=THREE.ShapeUtils.triangulateShape(p.map(v=>new V2(v[0],v[1])),ho.map(r=>r.map(v=>new V2(v[0],v[1])))),pts=p.concat(...ho);for(const t of f)for(const k of t){const v=pts[k];P.push(v[0],y,-v[1]);C.push(c[0],c[1],c[2]);N.push(0,ny,0)}}catch(e){}},
   walls=(p,sg,cw,h)=>{const n=p.length;for(let i=0;i<n;i++){const a=p[i],q=p[(i+1)%n],dx=q[0]-a[0],dy=q[1]-a[1],l=Math.hypot(dx,dy);if(l<.05)continue;const nx=sg*dy/l,ny=-sg*dx/l,A=[a[0],0,-a[1]],B=[q[0],0,-q[1]],A2=[a[0],h,-a[1]],B2=[q[0],h,-q[1]];[A,B,B2,A,B2,A2].forEach(v=>{P.push(v[0],v[1],v[2]);C.push(cw[0],cw[1],cw[2]);N.push(nx,0,-ny)})}};
@@ -861,9 +914,9 @@ function realBuildings(){if(!world.built||!G.bb)return;
   for(const b of bt.b){const ar=area(b.p);if(Math.abs(ar)<12)continue;const cw=col(b.c),cr=cw.map(v=>v*.78);walls(b.p,ar>0?1:-1,cw,b.h);for(const hh of b.ho)walls(hh,area(hh)>0?-1:1,cw,b.h);tris(b.p,b.ho,b.h,cr,1)}
   if(!P.length)continue;const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.Float32BufferAttribute(P,3));g.setAttribute("color",new THREE.Float32BufferAttribute(C,3));g.setAttribute("normal",new THREE.Float32BufferAttribute(N,3));
   world.g.add(new THREE.Mesh(g,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})))}
- if(G.bn+G.be>0){world.occ=world.occ||new Set();for(const bt of G.bb)for(const b of bt.b){if(b._o)continue;b._o=1;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const v of b.p){x0=Math.min(x0,v[0]);x1=Math.max(x1,v[0]);y0=Math.min(y0,v[1]);y1=Math.max(y1,v[1])}
+ if(G.bn+G.be>0||G.ras){world.occ=world.occ||new Set();for(const bt of G.bb)for(const b of bt.b){if(b._o||(G.ras&&!bt.ras))continue;b._o=1;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const v of b.p){x0=Math.min(x0,v[0]);x1=Math.max(x1,v[0]);y0=Math.min(y0,v[1]);y1=Math.max(y1,v[1])}
    for(let x=Math.floor(x0/5);x<=Math.floor(x1/5)&&x-Math.floor(x0/5)<40;x++)for(let y=Math.floor(y0/5);y<=Math.floor(y1/5)&&y-Math.floor(y0/5)<40;y++)world.occ.add(x+","+y)}
-  clearTimeout(world.rbT);world.rbT=setTimeout(()=>{if(!world.procRebuild)return;const k=world.procRebuild((x,y,r)=>{for(let a=Math.floor((x-r)/5);a<=Math.floor((x+r)/5);a++)for(let b=Math.floor((y-r)/5);b<=Math.floor((y+r)/5);b++)if(world.occ.has(a+","+b))return true;return false});world.info=G.bn+" real"+(G.be?" + "+G.be+" estimated":"")+" + "+k+" generated buildings (where OpenStreetMap has none)"},300)}}
+  clearTimeout(world.rbT);world.rbT=setTimeout(()=>{if(!world.procRebuild)return;const k=world.procRebuild((x,y,r)=>{if(G.ras&&Math.abs(x)<900&&Math.abs(y)<900)return true;for(let a=Math.floor((x-r)/5);a<=Math.floor((x+r)/5);a++)for(let b=Math.floor((y-r)/5);b<=Math.floor((y+r)/5);b++)if(world.occ.has(a+","+b))return true;return false});world.info=G.ras?G.bn+" buildings read from the live map":G.bn+" real"+(G.be?" + "+G.be+" estimated":"")+" + "+k+" generated buildings (where OpenStreetMap has none)"},300)}}
 G.onBld=realBuildings;
 function envUpd(c){const hs=[];for(const a of G.appr){const dx=a.x-c.x,dy=a.y-c.y,d=dx*dx+dy*dy;if(d<120*120)hs.push([d,a.s])}hs.sort((p,q)=>p[0]-q[0]);
  world.heads.forEach((H,i)=>{const e=hs[i];if(!e){H.g.visible=false;return}const s=e[1],st=sigState(s.b,s),d=s.len-s.b.zo-7.5,l=s.w/2+.8;H.g.visible=true;H.g.position.set(s.a.x+s.ux*d+s.rx*l,0,-(s.a.y+s.uy*d+s.ry*l));H.g.rotation.y=Math.atan2(-s.ux,s.uy);
