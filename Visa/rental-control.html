@@ -148,7 +148,7 @@ video,canvas.pv,img.pv{max-width:100%;border-radius:6px;background:#000}
   <div class="row"><span id="insp" class="pill off">No active cover</span><span class="note" id="inst" style="margin:0"></span></div>
   <div class="row"><input id="vch" placeholder="Chassis no. (VIN)" style="width:180px" aria-label="Chassis number"><input id="vse" type="number" min="1" max="9" placeholder="Seats" style="width:80px" aria-label="Number of seats"><input id="vbd" placeholder="Body type" style="width:140px" aria-label="Body type"><button class="b g" id="bvd">Save vehicle details</button></div>
   <div class="gauges"><div><b id="gs">0</b><span>km/h</span></div><div><b id="gst">0°</b><span>steering</span></div><div><b id="gb">0%</b><span>brake</span></div><div><b id="gl">–</b><span>limit</span></div></div>
-  <div class="row"><button class="b g act" id="bmc">Car view</button><button class="b g" id="bms">Street view</button><button class="b g" id="bdr">Driver's seat</button><button class="b g" id="bgh">See-through body</button><button class="b g" id="bscr">Screen: Media</button><button class="b g" id="bfs">⛶ Fullscreen</button><button class="b g" id="breal" title="Real streets, real buildings, real terrain (MapLibre GL + OpenStreetMap + satellite)">🌍 Real 3D city</button><span id="realctl" style="display:none;gap:6px;flex-wrap:wrap"><button class="b g act" id="rea">🌍 Earth view</button><button class="b g" id="rst" title="Zoom into the car and rebuild every building and street ahead in 3D">🏙 Street view · 3D rebuild</button><button class="b g" id="rch">Chase</button><button class="b g" id="rdr">Driver</button><button class="b g" id="rtp">Top</button><button class="b g" id="rfr">Free</button><button class="b g act" id="rsat">Satellite</button><button class="b g" id="rex">Relief ×1</button></span><span class="note" id="hud" style="margin:0"></span></div>
+  <div class="row"><button class="b g act" id="bmc">Car view</button><button class="b g" id="bms">Street view</button><button class="b g" id="bdr">Driver's seat</button><button class="b g" id="bgh">See-through body</button><button class="b g" id="bscr">Screen: Media</button><button class="b g" id="bfs">⛶ Fullscreen</button><button class="b g" id="breal" title="Real streets, real buildings, real terrain (MapLibre GL + OpenStreetMap + satellite)">🌍 Real 3D city</button><span id="realctl" style="display:none;gap:6px;flex-wrap:wrap"><input id="gkey" type="password" placeholder="Google Maps API key" aria-label="Google Maps API key" style="width:170px"><button class="b g" id="bph" title="Real photogrammetry: Google Photorealistic 3D Tiles">📷 Photoreal (Google 3D)</button><button class="b g act" id="rea">🌍 Earth view</button><button class="b g" id="rst" title="Zoom into the car and rebuild every building and street ahead in 3D">🏙 Street view · 3D rebuild</button><button class="b g" id="rch">Chase</button><button class="b g" id="rdr">Driver</button><button class="b g" id="rtp">Top</button><button class="b g" id="rfr">Free</button><button class="b g act" id="rsat">Satellite</button><button class="b g" id="rex">Relief ×1</button></span><span class="note" id="hud" style="margin:0"></span></div>
   <div id="cw" style="position:relative"><canvas id="c3d" style="width:100%;height:340px;border-radius:8px;background:linear-gradient(#27394b,#101a24);touch-action:none;cursor:grab;display:block" aria-label="3D model of the selected car showing lights, brakes and tires"></canvas><div id="gl3d" style="display:none;width:100%;height:420px;border-radius:8px;overflow:hidden;position:relative;background:#101a24"></div><div id="tags" style="position:absolute;inset:0;pointer-events:none;overflow:hidden"></div><div id="cap"></div><div id="pv"></div></div>
   <div class="row"><span id="bl3" class="pill off">Brake lights off</span><span id="sg3" class="pill off">Signals off</span><span class="note" style="margin:0">Drag the car to rotate</span></div>
   <div class="row"><button class="b g" id="bhl">Headlights: ON</button><button class="b g" id="bzr">Reset view</button></div>
@@ -632,7 +632,7 @@ function updReal(){if(!RM||!RM._ok)return;const src=RM.getSource("dyn");if(!src)
  if(c&&c.x!=null){const circ=[];for(let i=0;i<=24;i++){const a=i/24*Math.PI*2;circ.push([LNG0+(c.x+Math.cos(a)*3.8)/MX,LAT0+(c.y+Math.sin(a)*3.8)/MY])}RM.getSource("selr").setData(FC([{type:"Feature",properties:{},geometry:{type:"Polygon",coordinates:[circ]}}]))}}
 function camParams(c,cfg,bear,H){const hr=bear*Math.PI/180,fx=Math.sin(hr),fy=Math.cos(hr),back=cfg.cb+cfg.la,dist=Math.hypot(back,cfg.hh),pitch=Math.min(85,Math.atan2(back,cfg.hh)*180/Math.PI),mpp0=40075016.686*Math.cos(LAT0*Math.PI/180)/512,zoom=Math.min(22,Math.log2(mpp0*1.5*H/dist));
  return{center:[LNG0+(c.x+fx*cfg.la)/MX,LAT0+(c.y+fy*cfg.la)/MY],zoom,pitch,bearing:bear}}
-function updCam(dt){const c=cars[sel];if(!c||c.x==null||realFree)return;const cfg=RC[realMode],tb=(c.h||0)*180/Math.PI;if(realBear==null)realBear=tb;
+function updCam(dt){const c=cars[sel];if(!c||c.x==null||realFree||GP.on)return;const cfg=RC[realMode],tb=(c.h||0)*180/Math.PI;if(realBear==null)realBear=tb;
  const d=((tb-realBear+540)%360)-180;realBear=(realBear+d*Math.min(1,dt*6)+360)%360;RM.jumpTo(camParams(c,cfg,realBear,$("gl3d").clientHeight||420))}
 function realLoop(t){if(!realOn)return;requestAnimationFrame(realLoop);const dt=Math.min(.1,(t-realLast)/1000);realLast=t;if(!RM||!RM._ok)return;updCam(dt);if(t-(realLoop.u||0)>100){realLoop.u=t;updReal()}}
 function setReal(on){if(on&&typeof maplibregl==="undefined"){alertLog("Real 3D map library could not load (offline?)","warn");$("hud").textContent="Real 3D view needs internet access (MapLibre GL).";return}
@@ -717,17 +717,55 @@ function rxTick(){const c=cars[sel];if(!RX.on||!c||c.x==null)return;const now=pe
   const sc=B.filter(e=>e.st==="scan").length,bl=B.filter(e=>e.st==="rise"||e.st==="done").length;
   RX.hd.textContent="◉ SCANNING AHEAD · "+(sc+bl)+" buildings detected · "+bl+" rebuilt in 3D · "+RX.pois.length+" shops/places · "+RX.R.size+" street segments"}}
 function markReal(){const m={rea:"earth",rch:"chase",rdr:"driver",rtp:"top"};for(const id in m)$(id).classList.toggle("act",m[id]===realMode&&!realFree);$("rfr").classList.toggle("act",realFree);$("rst").classList.toggle("act",RX.on)}
-function updCam(dt){const c=cars[sel];if(!c||c.x==null||realFree)return;const tg=RC[realMode];for(const k in tg)RCur[k]+=(tg[k]-RCur[k])*Math.min(1,dt*2.2);
+function updCam(dt){const c=cars[sel];if(!c||c.x==null||realFree||GP.on)return;const tg=RC[realMode];for(const k in tg)RCur[k]+=(tg[k]-RCur[k])*Math.min(1,dt*2.2);
  const tb=realMode==="earth"?0:(c.h||0)*180/Math.PI;if(realBear==null)realBear=tb;const d=((tb-realBear+540)%360)-180;realBear=(realBear+d*Math.min(1,dt*6)+360)%360;RM.jumpTo(camParams(c,RCur,realBear,$("gl3d").clientHeight||420))}
 function rxMode(s){if(!realOn){setReal(true);if(!realOn)return}RX.on=s;realMode=s?"chase":"earth";realFree=false;if(s){RX.l=0;RX.sd=RX.wd=RX.dd=RX.pd=1}markReal()}
 $("rea").onclick=()=>rxMode(false);$("rst").onclick=()=>rxMode(true);
 {const hd=document.createElement("div");hd.style.cssText="position:absolute;left:10px;bottom:44px;z-index:5;background:#0a1520d9;color:#7dd3fc;font:600 12px ui-monospace,monospace;padding:6px 10px;border-radius:6px;pointer-events:none;display:none;max-width:92%";$("cw").appendChild(hd);RX.hd=hd}
 function rxMarker(){const c=cars[sel];if(!c||c.lng==null)return;if(!RX.mk){const e=document.createElement("div");e.style.cssText="background:#0E6BA8;color:#fff;border:3px solid #fff;border-radius:12px;padding:3px 10px;font:700 12px system-ui;box-shadow:0 2px 8px #000a;white-space:nowrap";RX.me=e;RX.mk=new maplibregl.Marker({element:e}).setLngLat([c.lng,c.lat]).addTo(RM)}
  RX.mk.setLngLat([c.lng,c.lat]);RX.me.textContent="🚗 "+(c.plate||"");RX.me.style.display=RCur.hh>40?"":"none"}
-setInterval(()=>{if(!realOn||!RM||!RM._ok||!RM.getLayer("rwall"))return;
+setInterval(()=>{if(GP.on||!realOn||!RM||!RM._ok||!RM.getLayer("rwall"))return;
  if(RX.vis!==RX.on){RX.vis=RX.on;["rwall","rdet","rscan","rasp","rwalk","rpoi"].forEach(l=>RM.setLayoutProperty(l,"visibility",RX.on?"visible":"none"));RM.setLayoutProperty("b3d","visibility",RX.on?"none":"visible");RX.hd.style.display=RX.on?"block":"none"}
  rxMarker();rxTick()},150);
 {const ai=setInterval(()=>{if(G.ready){clearInterval(ai);if(typeof maplibregl!=="undefined"&&!realOn){realMode="earth";setReal(true);markReal()}}},700)}
+
+
+// ===== Photoreal mode: Google Photorealistic 3D Tiles (real photogrammetry) via CesiumJS =====
+const GP={on:false,v:null,cur:{r:260,p:-.75}},GPC={earth:{r:260,p:-.75},chase:{r:13,p:-.2},driver:{r:.4,p:0},top:{r:90,p:-1.5}};
+const ldS=u=>new Promise((ok,no)=>{const e=document.createElement("script");e.src=u;e.onload=ok;e.onerror=()=>no(new Error("could not load the Cesium engine"));document.head.appendChild(e)});
+async function phStart(){const key=$("gkey").value.trim();
+ if(!key){$("hud").textContent="Photoreal needs a Google Maps API key with “Map Tiles API” enabled. Paste it in the box, then press Photoreal again.";return false}
+ try{localStorage.setItem("gkey",key)}catch(e){}
+ if(GP.v)return true;
+ try{const B="https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/";window.CESIUM_BASE_URL=B;$("hud").textContent="Loading photoreal engine…";
+  if(!window.Cesium){const l=document.createElement("link");l.rel="stylesheet";l.href=B+"Widgets/widgets.css";document.head.appendChild(l);await ldS(B+"Cesium.js")}
+  const d=document.createElement("div");d.id="cz";d.style.cssText="display:none;width:100%;height:420px;border-radius:8px;overflow:hidden;position:relative;background:#101a24";$("gl3d").after(d);
+  const C=Cesium,v=GP.v=new C.Viewer("cz",{baseLayer:false,baseLayerPicker:false,geocoder:false,homeButton:false,sceneModePicker:false,navigationHelpButton:false,animation:false,timeline:false,fullscreenButton:false,infoBox:false,selectionIndicator:false,globe:false,msaaSamples:4});
+  v.scene.skyAtmosphere=new C.SkyAtmosphere();
+  $("hud").textContent="Connecting to Google Photorealistic 3D Tiles…";
+  const ts=await C.Cesium3DTileset.fromUrl("https://tile.googleapis.com/v1/3dtiles/root.json?key="+encodeURIComponent(key),{showCreditsOnScreen:true,maximumScreenSpaceError:6});
+  v.scene.primitives.add(ts);
+  const c=cars[sel],col=C.Color.fromCssColorString(hexs(c.color||0x888888));
+  GP.pos=GP.pos2=C.Cartesian3.fromDegrees(LNG0,LAT0,60);GP.q=C.Quaternion.IDENTITY;
+  GP.e1=v.entities.add({position:new C.CallbackProperty(()=>GP.pos,false),orientation:new C.CallbackProperty(()=>GP.q,false),box:{dimensions:new C.Cartesian3(1.8,4.3,.9),material:col},
+   label:{text:new C.CallbackProperty(()=>cars[sel].plate||"",false),font:"700 14px sans-serif",showBackground:true,pixelOffset:new C.Cartesian2(0,-46),disableDepthTestDistance:Infinity,distanceDisplayCondition:new C.DistanceDisplayCondition(0,600)}});
+  GP.e2=v.entities.add({position:new C.CallbackProperty(()=>GP.pos2,false),orientation:new C.CallbackProperty(()=>GP.q,false),box:{dimensions:new C.Cartesian3(1.6,2.3,.7),material:C.Color.fromCssColorString("#1d2a38")}});
+  v.scene.canvas.addEventListener("pointerdown",()=>{realFree=true;markReal()});
+  $("hud").textContent="Google photorealistic 3D tiles connected. Detail streams in as the camera settles.";return true}
+ catch(e){try{GP.v&&GP.v.destroy()}catch(x){}GP.v=null;const z=$("cz");if(z)z.remove();$("hud").textContent="Photoreal failed: "+(e&&e.message||e)+" — check the key, that “Map Tiles API” is enabled, and billing is on.";return false}}
+function phLoop(){if(!GP.on)return;requestAnimationFrame(phLoop);const C=Cesium,v=GP.v,c=cars[sel];if(!c||c.lng==null)return;
+ if(performance.now()-(GP.t||0)>250){GP.t=performance.now();try{const h=v.scene.sampleHeight(C.Cartographic.fromDegrees(c.lng,c.lat),[GP.e1,GP.e2]);if(h!==undefined)GP.gh=h}catch(e){}}
+ const gh=GP.gh===undefined?60:GP.gh;GP.gs=GP.gs===undefined?gh:GP.gs+(gh-GP.gs)*.2;
+ GP.pos=C.Cartesian3.fromDegrees(c.lng,c.lat,GP.gs+.6);GP.pos2=C.Cartesian3.fromDegrees(c.lng,c.lat,GP.gs+1.25);
+ const hd=c.h||0;GP.q=C.Transforms.headingPitchRollQuaternion(GP.pos,new C.HeadingPitchRoll(hd,0,0));
+ if(realFree){if(!GP.unl){v.camera.lookAtTransform(C.Matrix4.IDENTITY);GP.unl=1}return}GP.unl=0;
+ const tg=GPC[realMode]||GPC.chase;GP.cur.r+=(tg.r-GP.cur.r)*.06;GP.cur.p+=(tg.p-GP.cur.p)*.06;
+ const bt=realMode==="earth"?0:hd,d=((bt-GP.bh+Math.PI*3)%(2*Math.PI))-Math.PI;GP.bh+=d*.12;
+ v.camera.lookAt(GP.pos,new C.HeadingPitchRange(GP.bh,GP.cur.p,GP.cur.r))}
+async function setPhoto(on){if(on&&!(await phStart()))return;GP.on=on;const z=$("cz");if(z)z.style.display=on?"block":"none";$("gl3d").style.display=on?"none":"block";$("bph").classList.toggle("act",on);
+ if(on){GP.bh=cars[sel].h||0;GP.v.resize();phLoop()}else if(GP.v)GP.v.camera.lookAtTransform(Cesium.Matrix4.IDENTITY)}
+$("bph").onclick=()=>setPhoto(!GP.on);try{$("gkey").value=localStorage.getItem("gkey")||""}catch(e){}
+setInterval(()=>{if(GP.on&&!realOn)setPhoto(false)},500);
 
 let lastS=performance.now(),lastM=0;
 function simLoop(now){requestAnimationFrame(simLoop);const dt=Math.min(.1,(now-lastS)/1000);lastS=now;if(!G.ready)return;
