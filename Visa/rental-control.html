@@ -3,6 +3,8 @@
 <title>FleetDesk — Car rental control</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.0/dist/maplibre-gl.css">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
@@ -146,8 +148,8 @@ video,canvas.pv,img.pv{max-width:100%;border-radius:6px;background:#000}
   <div class="row"><span id="insp" class="pill off">No active cover</span><span class="note" id="inst" style="margin:0"></span></div>
   <div class="row"><input id="vch" placeholder="Chassis no. (VIN)" style="width:180px" aria-label="Chassis number"><input id="vse" type="number" min="1" max="9" placeholder="Seats" style="width:80px" aria-label="Number of seats"><input id="vbd" placeholder="Body type" style="width:140px" aria-label="Body type"><button class="b g" id="bvd">Save vehicle details</button></div>
   <div class="gauges"><div><b id="gs">0</b><span>km/h</span></div><div><b id="gst">0°</b><span>steering</span></div><div><b id="gb">0%</b><span>brake</span></div><div><b id="gl">–</b><span>limit</span></div></div>
-  <div class="row"><button class="b g act" id="bmc">Car view</button><button class="b g" id="bms">Street view</button><button class="b g" id="bdr">Driver's seat</button><button class="b g" id="bgh">See-through body</button><button class="b g" id="bscr">Screen: Media</button><button class="b g" id="bfs">⛶ Fullscreen</button><span class="note" id="hud" style="margin:0"></span></div>
-  <div id="cw" style="position:relative"><canvas id="c3d" style="width:100%;height:340px;border-radius:8px;background:linear-gradient(#27394b,#101a24);touch-action:none;cursor:grab;display:block" aria-label="3D model of the selected car showing lights, brakes and tires"></canvas><div id="tags" style="position:absolute;inset:0;pointer-events:none;overflow:hidden"></div><div id="cap"></div><div id="pv"></div></div>
+  <div class="row"><button class="b g act" id="bmc">Car view</button><button class="b g" id="bms">Street view</button><button class="b g" id="bdr">Driver's seat</button><button class="b g" id="bgh">See-through body</button><button class="b g" id="bscr">Screen: Media</button><button class="b g" id="bfs">⛶ Fullscreen</button><button class="b g" id="breal" title="Real streets, real buildings, real terrain (MapLibre GL + OpenStreetMap + satellite)">🌍 Real 3D city</button><span id="realctl" style="display:none;gap:6px;flex-wrap:wrap"><button class="b g act" id="rch">Chase</button><button class="b g" id="rdr">Driver</button><button class="b g" id="rtp">Top</button><button class="b g" id="rfr">Free</button><button class="b g act" id="rsat">Satellite</button><button class="b g" id="rex">Relief ×1</button></span><span class="note" id="hud" style="margin:0"></span></div>
+  <div id="cw" style="position:relative"><canvas id="c3d" style="width:100%;height:340px;border-radius:8px;background:linear-gradient(#27394b,#101a24);touch-action:none;cursor:grab;display:block" aria-label="3D model of the selected car showing lights, brakes and tires"></canvas><div id="gl3d" style="display:none;width:100%;height:420px;border-radius:8px;overflow:hidden;position:relative;background:#101a24"></div><div id="tags" style="position:absolute;inset:0;pointer-events:none;overflow:hidden"></div><div id="cap"></div><div id="pv"></div></div>
   <div class="row"><span id="bl3" class="pill off">Brake lights off</span><span id="sg3" class="pill off">Signals off</span><span class="note" style="margin:0">Drag the car to rotate</span></div>
   <div class="row"><button class="b g" id="bhl">Headlights: ON</button><button class="b g" id="bzr">Reset view</button></div>
   <div class="row"><span class="note" style="margin:0">Signals</span><button class="b g" id="bsl">◀ Left</button><button class="b g" id="bsh">⚠ Hazard</button><button class="b g" id="bsr">Right ▶</button><button class="b g" id="bsa">Auto</button></div>
@@ -564,6 +566,84 @@ function updBanner(){if(!G.ready)return;const c=cars[sel];if(!c||!c.seg)return;l
  if(!el){const par=$("tags")&&$("tags").parentElement;if(!par)return;if(getComputedStyle(par).position=="static")par.style.position="relative";el=G.bnEl=document.createElement("div");el.style.cssText="position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:5;background:#0f2a4d;color:#fff;border:2px solid #fff;border-radius:8px;padding:5px 12px;font:600 13px system-ui,sans-serif;max-width:92%;text-align:center;box-shadow:0 2px 10px #0006;pointer-events:none";par.appendChild(el)}
  const nm=c.seg.name||c.seg.hw.replace(/_/g," ");let nx="",d=c.seg.len-c.d;const ch=c.plan||[];for(let i=0;i<ch.length;i++){const q=ch[i];if(q.name&&q.name!==c.seg.name){nx=" → "+q.name+" in "+Math.round(d/10)*10+" m";break}d+=q.len}
  const k=nm+"|"+nx+"|"+c.seg.limit;if(el._k!==k){el._k=k;el.innerHTML="📍 "+escH(nm)+'<span style="opacity:.85;font-weight:500">'+escH(nx)+'</span><span style="display:inline-block;margin-left:10px;border:3px solid #d2232a;border-radius:50%;background:#fff;color:#111;min-width:30px;line-height:24px;font-weight:800;vertical-align:middle">'+c.seg.limit+"</span>"}}
+
+// ===== Real 3D city: MapLibre GL (OpenFreeMap vector tiles = OpenStreetMap buildings/roads, AWS terrain, Esri imagery) =====
+let RM=null,realOn=false,realMode="chase",realFree=false,realLast=0,realBear=null,realEx=1;
+const RC={chase:{cb:11,hh:4.6,la:18},driver:{cb:-.2,hh:1.3,la:12},top:{cb:60,hh:55,la:25}};
+const hexs=n=>"#"+((n>>>0)&0xffffff).toString(16).padStart(6,"0");
+function ring(x,y,h,L,W,fo,lo){const fx=Math.sin(h),fy=Math.cos(h),rx=Math.cos(h),ry=-Math.sin(h),cx=x+fx*(fo||0)+rx*(lo||0),cy=y+fy*(fo||0)+ry*(lo||0);
+ return[[-1,-1],[1,-1],[1,1],[-1,1],[-1,-1]].map(q=>{const X=cx+fx*L/2*q[0]+rx*W/2*q[1],Y=cy+fy*L/2*q[0]+ry*W/2*q[1];return[LNG0+X/MX,LAT0+Y/MY]})}
+const ft=(r,p)=>({type:"Feature",properties:p,geometry:{type:"Polygon",coordinates:[r]}});
+const FC=f=>({type:"FeatureCollection",features:f});
+function nearRoadG(x,y){let best=1e9,bu=null,bq=null;for(const u of G.und){const vx=u.bx-u.ax,vy=u.by-u.ay,l2=vx*vx+vy*vy||1,k=Math.max(0,Math.min(1,((x-u.ax)*vx+(y-u.ay)*vy)/l2)),qx=u.ax+vx*k,qy=u.ay+vy*k,d=Math.hypot(x-qx,y-qy);if(d<best){best=d;bu=u;bq=[qx,qy]}}
+ if(!bu)return null;const l=Math.hypot(bu.bx-bu.ax,bu.by-bu.ay)||1;return{d:best,u:bu,q:bq,tx:(bu.bx-bu.ax)/l,ty:(bu.by-bu.ay)/l}}
+function realSpecs(vs){const ext={"fill-extrusion-color":["get","c"],"fill-extrusion-base":["get","b"],"fill-extrusion-height":["get","t"],"fill-extrusion-opacity":1};
+ return{
+ sat:{id:"sat",type:"raster",source:"esri",paint:{"raster-fade-duration":0}},
+ hills:{id:"hills",type:"hillshade",source:"dem",paint:{"hillshade-exaggeration":.35,"hillshade-shadow-color":"#2b2f2a","hillshade-highlight-color":"#ffffff"}},
+ laneW:{id:"lane-w",type:"line",source:vs,"source-layer":"transportation",minzoom:17,filter:["all",["in",["get","class"],["literal",["minor","tertiary","service"]]],["!=",["get","brunnel"],"tunnel"]],layout:{"line-cap":"butt"},paint:{"line-color":"#ffffff","line-width":["interpolate",["linear"],["zoom"],17,.4,20,1.5],"line-dasharray":[3,3],"line-opacity":.85}},
+ laneY:{id:"lane-y",type:"line",source:vs,"source-layer":"transportation",minzoom:16,filter:["all",["in",["get","class"],["literal",["primary","secondary","trunk"]]],["!=",["get","brunnel"],"tunnel"]],paint:{"line-color":"#f2c230","line-width":["interpolate",["linear"],["zoom"],16,.5,20,2],"line-opacity":.95}},
+ b3d:{id:"b3d",type:"fill-extrusion",source:vs,"source-layer":"building",minzoom:13,filter:["!=",["get","hide_3d"],true],paint:{"fill-extrusion-color":["interpolate",["linear"],["coalesce",["get","render_height"],5],0,"#e4ddd0",12,"#d6cdbd",40,"#c3c0b8",120,"#a9adb4"],"fill-extrusion-height":["coalesce",["get","render_height"],5],"fill-extrusion-base":["coalesce",["get","render_min_height"],0],"fill-extrusion-opacity":1}},
+ poi3d:{id:"poi3d",type:"fill-extrusion",source:"poi3d",paint:ext},
+ dyn3d:{id:"dyn3d",type:"fill-extrusion",source:"dyn",paint:ext},
+ selr:{id:"selr",type:"fill",source:"selr",paint:{"fill-color":"#f59e0b","fill-opacity":.4}}}}
+const realSources=()=>({
+ dem:{type:"raster-dem",tiles:["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],encoding:"terrarium",tileSize:256,maxzoom:15,attribution:"Terrain: Mapzen/AWS"},
+ esri:{type:"raster",tiles:["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],tileSize:256,maxzoom:19,attribution:"Imagery © Esri"},
+ dyn:{type:"geojson",data:FC([])},poi3d:{type:"geojson",data:FC([])},selr:{type:"geojson",data:FC([])}});
+function markReal(){["rch","rdr","rtp","rfr"].forEach(id=>$(id).classList.toggle("act",id==={chase:"rch",driver:"rdr",top:"rtp"}[realMode]&&!realFree||(id==="rfr"&&realFree)))}
+function initReal(){if(RM)return;const c=cars[sel];
+ try{RM=new maplibregl.Map({container:"gl3d",style:"https://tiles.openfreemap.org/styles/liberty",center:[c&&c.lng!=null?c.lng:LNG0,c&&c.lat!=null?c.lat:LAT0],zoom:19,pitch:70,bearing:0,maxPitch:85,maxZoom:22,canvasContextAttributes:{antialias:true}})}
+ catch(e){RM=null;$("hud").textContent="Real 3D view needs WebGL: "+(e&&e.message||e);return}
+ let errs=0;RM.on("error",e=>{if(errs++<3)alertLog("Real 3D map: "+((e&&e.error&&e.error.message)||"load error"),"warn")});
+ RM.on("load",setupReal);["mousedown","touchstart","wheel"].forEach(ev=>RM.on(ev,()=>{if(!realFree){realFree=true;markReal()}}));
+ if(window.ResizeObserver)new ResizeObserver(()=>RM&&RM.resize()).observe($("gl3d"))}
+function setupReal(){try{const st=RM.getStyle(),vs=Object.keys(st.sources).find(k=>st.sources[k].type==="vector");if(!vs)throw new Error("style has no vector source");
+ const firstLine=(st.layers.find(l=>l.type==="line"||l.type==="symbol")||{}).id,firstSym=(st.layers.find(l=>l.type==="symbol")||{}).id,src=realSources();
+ for(const k in src)RM.addSource(k,src[k]);
+ st.layers.filter(l=>l.type==="fill-extrusion").forEach(l=>RM.removeLayer(l.id));
+ const S=realSpecs(vs);RM.addLayer(S.sat,firstLine);RM.addLayer(S.hills,firstLine);[S.selr,S.laneW,S.laneY,S.b3d,S.poi3d,S.dyn3d].forEach(l=>RM.addLayer(l,firstSym));
+ RM.setTerrain({source:"dem",exaggeration:realEx});
+ try{RM.setSky({"sky-color":NIGHT?"#0b1530":"#7db4e8","horizon-color":NIGHT?"#1a2547":"#dbeaf8","fog-color":NIGHT?"#141d38":"#e6eef7","sky-horizon-blend":.5,"horizon-fog-blend":.6,"fog-ground-blend":.2})}catch(e){}
+ if(NIGHT){try{RM.setPaintProperty("sat","raster-brightness-max",.4);RM.setLight({anchor:"viewport",color:"#9fb4ff",intensity:.35})}catch(e){}}
+ RM._ok=true;alertLog("Real 3D city ready: OpenStreetMap buildings + terrain + satellite");$("hud").textContent="Real 3D city · buildings and streets from OpenStreetMap, terrain from AWS elevation tiles, imagery from Esri"}
+ catch(e){RM._ok=false;alertLog("Real 3D map setup failed: "+(e&&e.message||e),"warn");$("hud").textContent="Real 3D map could not start: "+(e&&e.message||e)}}
+function buildRealPOIs(){const f=[];let nf=0,np=0;
+ for(const p of G.poi||[]){
+  if(p.k=="fuel"&&nf<30){nf++;const nr=nearRoadG(p.x,p.y),h=nr?Math.atan2(nr.tx,nr.ty):0;
+   f.push(ft(ring(p.x,p.y,h,18,11),{c:"#4a4d52",b:0,t:.1}),ft(ring(p.x,p.y,h,14,8),{c:"#f2f2ee",b:5,t:5.5}),ft(ring(p.x,p.y,h,14.2,8.2),{c:"#d2232a",b:4.7,t:5}));
+   [[-5.5,-3],[5.5,-3],[-5.5,3],[5.5,3]].forEach(q=>f.push(ft(ring(p.x,p.y,h,.5,.5,q[0],q[1]),{c:"#6b6f76",b:0,t:5})));
+   [[-2.5,0],[2.5,0]].forEach(q=>f.push(ft(ring(p.x,p.y,h,.8,.5,q[0],q[1]),{c:"#d2232a",b:0,t:1.5})));
+   f.push(ft(ring(p.x,p.y,h,.25,.25,-8.4,4.6),{c:"#6b6f76",b:0,t:7.5}),ft(ring(p.x,p.y,h,.4,2.4,-8.4,4.6),{c:"#d2232a",b:6.3,t:7.9}))}
+  else if(p.k=="pharmacy"&&np<40){const nr=nearRoadG(p.x,p.y);if(!nr||nr.d>45)continue;np++;const dd=nr.d||1,nx=(p.x-nr.q[0])/dd,ny=(p.y-nr.q[1])/dd,off=nr.u.w/2+2.4,sx=nr.q[0]+nx*off,sy=nr.q[1]+ny*off,h=Math.atan2(nr.tx,nr.ty);
+   f.push(ft(ring(sx,sy,h,.15,.15),{c:"#6b6f76",b:0,t:4.4}),ft(ring(sx,sy,h,.15,2.1),{c:"#ffffff",b:3.5,t:5.5}),ft(ring(sx,sy,h,.25,.5),{c:"#14a54b",b:3.7,t:5.3}),ft(ring(sx,sy,h,.25,1.6),{c:"#14a54b",b:4.25,t:4.75}))}}
+ RM.getSource("poi3d").setData(FC(f));RM._poi3d=true}
+function updReal(){if(!RM||!RM._ok)return;const src=RM.getSource("dyn");if(!src)return;if(!RM._poi3d&&G.poiTried)buildRealPOIs();
+ const f=[],c=cars[sel],near=(x,y,r)=>c&&(x-c.x)*(x-c.x)+(y-c.y)*(y-c.y)<r*r;
+ const veh=(e,col,br)=>{const h=e.h||0;f.push(ft(ring(e.x,e.y,h,4.3,1.8),{c:hexs(col),b:.3,t:.95}),ft(ring(e.x,e.y,h,2.1,1.6,-.25,0),{c:"#2b3a4a",b:.95,t:1.5}));
+  [-.6,.6].forEach(s=>{f.push(ft(ring(e.x,e.y,h,.25,.35,2.1,s),{c:"#fff6c8",b:.55,t:.85}),ft(ring(e.x,e.y,h,.25,.35,-2.1,s),{c:br?"#ff2a1a":"#6a0f0a",b:.6,t:.85}))})};
+ for(const e of cars)if(e.seg&&e.x!=null)veh(e,e.color,e.brake>5);for(const a of ambient)if(a.seg&&a.x!=null)veh(a,a.col,a.brake);
+ for(const p of peds){f.push(ft(ring(p.x,p.y,p.h||0,.4,.5),{c:hexs(p.col),b:0,t:1.05}),ft(ring(p.x,p.y,p.h||0,.26,.26),{c:"#d8a888",b:1.05,t:1.65}))}
+ for(const a of G.appr||[]){if(!near(a.x,a.y,260))continue;const s=a.s,st=sigState(s.b,s),d=s.len-(s.b.zo||0)-7.5,l=s.w/2+.8,x=s.a.x+s.ux*d+s.rx*l,y=s.a.y+s.uy*d+s.ry*l,h=Math.atan2(s.ux,s.uy);
+  f.push(ft(ring(x,y,h,.18,.18),{c:"#555a60",b:0,t:3.6}),ft(ring(x,y,h,.4,.4),{c:st=="R"?"#ff2a1a":st=="Y"?"#ffb300":"#27c25a",b:3.6,t:4.7}))}
+ if(!G.stopA){G.stopA=[];for(const n of G.ctl||[])if(n.ctl=="stop")for(const s of n.inn||[])if(rule(n,s)==2)G.stopA.push(s)}
+ for(const s of G.stopA){const d=s.len-(s.b.zo||0)-3.8,l=s.w/2+.7,x=s.a.x+s.ux*d+s.rx*l,y=s.a.y+s.uy*d+s.ry*l;if(!near(x,y,260))continue;const h=Math.atan2(s.ux,s.uy);f.push(ft(ring(x,y,h,.1,.1),{c:"#777",b:0,t:2.3}),ft(ring(x,y,h,.08,.7),{c:"#cc1f1f",b:2.3,t:3}))}
+ src.setData(FC(f));
+ if(c&&c.x!=null){const circ=[];for(let i=0;i<=24;i++){const a=i/24*Math.PI*2;circ.push([LNG0+(c.x+Math.cos(a)*3.8)/MX,LAT0+(c.y+Math.sin(a)*3.8)/MY])}RM.getSource("selr").setData(FC([{type:"Feature",properties:{},geometry:{type:"Polygon",coordinates:[circ]}}]))}}
+function camParams(c,cfg,bear,H){const hr=bear*Math.PI/180,fx=Math.sin(hr),fy=Math.cos(hr),back=cfg.cb+cfg.la,dist=Math.hypot(back,cfg.hh),pitch=Math.min(85,Math.atan2(back,cfg.hh)*180/Math.PI),mpp0=40075016.686*Math.cos(LAT0*Math.PI/180)/512,zoom=Math.min(22,Math.log2(mpp0*1.5*H/dist));
+ return{center:[LNG0+(c.x+fx*cfg.la)/MX,LAT0+(c.y+fy*cfg.la)/MY],zoom,pitch,bearing:bear}}
+function updCam(dt){const c=cars[sel];if(!c||c.x==null||realFree)return;const cfg=RC[realMode],tb=(c.h||0)*180/Math.PI;if(realBear==null)realBear=tb;
+ const d=((tb-realBear+540)%360)-180;realBear=(realBear+d*Math.min(1,dt*6)+360)%360;RM.jumpTo(camParams(c,cfg,realBear,$("gl3d").clientHeight||420))}
+function realLoop(t){if(!realOn)return;requestAnimationFrame(realLoop);const dt=Math.min(.1,(t-realLast)/1000);realLast=t;if(!RM||!RM._ok)return;updCam(dt);if(t-(realLoop.u||0)>100){realLoop.u=t;updReal()}}
+function setReal(on){if(on&&typeof maplibregl==="undefined"){alertLog("Real 3D map library could not load (offline?)","warn");$("hud").textContent="Real 3D view needs internet access (MapLibre GL).";return}
+ if(on&&!G.ready){$("hud").textContent="Wait for the roads to load, then open the Real 3D city.";return}
+ realOn=on;$("breal").classList.toggle("act",on);$("realctl").style.display=on?"inline-flex":"none";$("gl3d").style.display=on?"block":"none";$("c3d").style.display=on?"none":"block";if($("tags"))$("tags").style.display=on?"none":"";
+ if(on){initReal();if(RM)RM.resize();realLast=performance.now();requestAnimationFrame(realLoop)}}
+$("breal").onclick=()=>setReal(!realOn);
+[["rch","chase"],["rdr","driver"],["rtp","top"]].forEach(([id,m])=>{$(id).onclick=()=>{realMode=m;realFree=false;markReal()}});
+$("rfr").onclick=()=>{realFree=true;markReal()};
+$("rsat").onclick=()=>{if(!RM||!RM._ok)return;const on=RM.getLayoutProperty("sat","visibility")==="none";RM.setLayoutProperty("sat","visibility",on?"visible":"none");RM.setLayoutProperty("hills","visibility",on?"visible":"none");$("rsat").classList.toggle("act",on)};
+$("rex").onclick=()=>{realEx=realEx==1?1.6:realEx==1.6?2.5:1;$("rex").textContent="Relief ×"+realEx;if(RM&&RM._ok)RM.setTerrain({source:"dem",exaggeration:realEx})};
 let lastS=performance.now(),lastM=0;
 function simLoop(now){requestAnimationFrame(simLoop);const dt=Math.min(.1,(now-lastS)/1000);lastS=now;if(!G.ready)return;
  for(const e of sim)if(e.amb||e.on)move(e,dt);for(const p of peds)pedStep(p,dt);
