@@ -827,51 +827,63 @@ async function setPhoto(on){if(on&&!(await phStart()))return;GP.on=on;const z=$(
  if(on){GP.bh=cars[sel].h||0;GP.v.resize();phLoop()}else if(GP.v){cbMode(false);GP.v.camera.lookAtTransform(Cesium.Matrix4.IDENTITY)}if(on&&(realMode==="chase"||realMode==="driver"))cbMode(true)}
 $("bph").onclick=()=>setPhoto(!GP.on);try{$("gkey").value=localStorage.getItem("gkey")||ION_TOKEN}catch(e){$("gkey").value=ION_TOKEN}
 setInterval(()=>{if(GP.on&&!realOn)setPhoto(false)},500);
-// ===== Cesium street mode: our own building generator (OSM data -> procedural 3D) =====
-const CB={on:false,B:new Map(),R:new Set(),pc:null,busy:false,lx:null,nf:0,cc:new Map()};
+// ===== Cesium street mode: our own building generator (OSM data -> procedural 3D) — robust version =====
+const CB={on:false,B:new Map(),R:new Set(),pc:null,busy:false,lx:null,nf:0,hold:0,cc:new Map()},CBE=["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter","https://overpass.private.coffee/api/interpreter","https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
 const CBN={white:"#f1ece0",beige:"#d9c9ae",yellow:"#e6d28a",grey:"#cfd8dc",gray:"#cfd8dc",red:"#b5523b",brown:"#a98467",pink:"#e8b4b8",orange:"#e0a060"},CBH={motorway:"motorway",trunk:"trunk",primary:"primary",secondary:"secondary",tertiary:"tertiary",unclassified:"minor",residential:"minor",living_street:"minor",service:"service"};
-const cbG=(lg,lt)=>{try{const h=GP.v.scene.globe.getHeight(Cesium.Cartographic.fromDegrees(lg,lt));return h===undefined?(GP.gs||0):h}catch(e){return GP.gs||0}};
+const cbSay=(t,hold)=>{RX.hd.style.display="block";RX.hd.textContent=t;CB.hold=performance.now()+(hold||0)};
+const cbH=(lg,lt)=>{try{return GP.v.scene.globe.getHeight(Cesium.Cartographic.fromDegrees(lg,lt))}catch(e){}};
+const cbG=(lg,lt)=>{const h=cbH(lg,lt);return h===undefined?(GP.gs||0):h};
 const cbC=h=>{let c=CB.cc.get(h);if(!c){c=Cesium.Color.fromCssColorString(h);CB.cc.set(h,c)}return c};
 function cbInst(f,gh,C){const g=f.geometry.coordinates,fl=r=>{const a=[];for(const p of r.slice(0,-1))a.push(p[0],p[1]);return a},p=f.properties,hh=gh===undefined?cbG(g[0][0][0],g[0][0][1]):gh;
  const hi=new C.PolygonHierarchy(C.Cartesian3.fromDegreesArray(fl(g[0])),g.slice(1).map(r=>new C.PolygonHierarchy(C.Cartesian3.fromDegreesArray(fl(r)))));
  return new C.GeometryInstance({geometry:new C.PolygonGeometry({polygonHierarchy:hi,height:hh+p.b-(p.b<.01?3:0),extrudedHeight:hh+p.t,vertexFormat:C.PerInstanceColorAppearance.VERTEX_FORMAT}),attributes:{color:C.ColorGeometryInstanceAttribute.fromColor(cbC(p.c))}})}
 function cbPrim(fs,gh){const C=Cesium,ins=[];for(const f of fs){try{ins.push(cbInst(f,gh,C))}catch(e){}}
- return new C.Primitive({geometryInstances:ins,appearance:new C.PerInstanceColorAppearance({translucent:false,closed:true}),shadows:C.ShadowMode.ENABLED})}
+ return new C.Primitive({geometryInstances:ins,appearance:new C.PerInstanceColorAppearance({translucent:false,closed:true}),shadows:C.ShadowMode.ENABLED,asynchronous:false})}
 function cbGround(){const C=Cesium,v=GP.v;if(v.scene.globe)return;const g=v.scene.globe=new C.Globe(C.Ellipsoid.WGS84);g.baseColor=cbC("#3a4048");g.shadows=C.ShadowMode.RECEIVE_ONLY;g.depthTestAgainstTerrain=true;
- v.imageryLayers.addImageryProvider(new C.UrlTemplateImageryProvider({url:"https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",maximumLevel:19,credit:"Esri, Maxar, Earthstar Geographics"}));
- try{v.scene.setTerrain(C.Terrain.fromWorldTerrain())}catch(e){}}
+ v.scene.imageryLayers.addImageryProvider(new C.UrlTemplateImageryProvider({url:"https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",maximumLevel:19,credit:"Esri, Maxar, Earthstar Geographics"}));
+ try{v.scene.setTerrain(C.Terrain.fromWorldTerrain())}catch(e){console.warn("terrain",e)}}
 function cbDel(en){if(en)try{GP.v.entities.remove(en)}catch(e){}}
-function cbDrop(e){cbDel(e.sc);if(e.p)CB.pc.remove(e.p);if(e.pd)CB.pc.remove(e.pd)}
-function cbRoads(L){const C=Cesium;if(!L.length||!C.GroundPolylinePrimitive.isSupported(GP.v.scene))return;
+function cbDrop(e){cbDel(e.sc);try{if(e.p)CB.pc.remove(e.p);if(e.pd)CB.pc.remove(e.pd)}catch(x){}}
+function cbRoads(L){const C=Cesium;if(!L.length)return;
+ try{const fs=[].concat(...L.slice(0,45).map(r=>mkRoad(r.pts,r.cl,"r"+r.id)));if(fs.length)CB.pc.add(cbPrim(fs))}catch(e){console.warn("furniture",e)}
+ try{if(!C.GroundPolylinePrimitive.isSupported(GP.v.scene))return}catch(e){return}
  const gp=(ls,add,col,w)=>{const ins=[];for(const r of ls){try{ins.push(new C.GeometryInstance({geometry:new C.GroundPolylineGeometry({positions:C.Cartesian3.fromDegreesArray(r.pts.flatMap(QX)),width:w||RW[r.cl]+add}),attributes:{color:C.ColorGeometryInstanceAttribute.fromColor(cbC(col))}}))}catch(e){}}
   if(ins.length)CB.pc.add(new C.GroundPolylinePrimitive({geometryInstances:ins,appearance:new C.PolylineColorAppearance()}))};
- gp(L,4,"#c9c4b8");gp(L,0,"#3a3f46");gp(L.filter(r=>/^(primary|secondary|tertiary)$/.test(r.cl)),0,"#ecebe6",.25);
- const fs=[].concat(...L.slice(0,45).map(r=>mkRoad(r.pts,r.cl,"r"+r.id)));if(fs.length)CB.pc.add(cbPrim(fs))}
-async function cbFetch(lat,lon){CB.busy=true;const C=Cesium;try{const a="(around:380,"+lat+","+lon+")",q='[out:json][timeout:25];(way["building"]'+a+';way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)$"]'+a+';node["name"]["shop"]'+a+';node["name"]["amenity"]'+a+');out geom tags;';let j;
- for(const u of["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"]){try{const r=await fetch(u,{method:"POST",body:"data="+encodeURIComponent(q)});if(r.ok){j=await r.json();break}}catch(e){}}
- if(!j){CB.nf=performance.now()+8000;CB.lx=null;RX.hd.textContent="Could not reach OpenStreetMap data (Overpass). Retrying shortly…";return}
- const L=[];for(const el of j.elements){const t=el.tags||{};
+ try{gp(L,4,"#c9c4b8");gp(L,0,"#3a3f46");gp(L.filter(r=>/^(primary|secondary|tertiary)$/.test(r.cl)),0,"#ecebe6",.25)}catch(e){console.warn("roads",e)}}
+function cbFallback(c){if(typeof RM==="undefined"||!RM||!RM._ok||!RX.vs)return 0;let n=0;const C=Cesium;
+ try{for(const f of RM.querySourceFeatures(RX.vs,{sourceLayer:"building"})){const g=f.geometry;if(!g||n>120)break;const pl=g.type==="Polygon"?[g.coordinates]:g.type==="MultiPolygon"?g.coordinates:[];
+  for(const pg of pl){const r=pg[0].map(PX);if(r.length<4)continue;const k="m"+Math.round(r[0][0]*5)+","+Math.round(r[0][1]*5)+","+r.length;if(CB.B.has(k))continue;const m=cent(r);if(Math.hypot(m[0]-c.x,m[1]-c.y)>340)continue;n++;
+   CB.B.set(k,{r,pr:{render_height:f.properties.render_height||7,render_min_height:f.properties.render_min_height||0},m,st:"scan",t:performance.now(),sc:GP.v.entities.add({polyline:{positions:C.Cartesian3.fromDegreesArray(pg[0].flatMap(q=>[q[0],q[1]])),width:2,material:C.Color.CYAN,clampToGround:true}})})}}}catch(e){console.warn("fallback",e)}return n}
+async function cbFetch(lat,lon){CB.busy=true;const C=Cesium;try{cbSay("◉ Fetching real buildings & roads from OpenStreetMap…");
+ const a="(around:380,"+lat+","+lon+")",q='[out:json][timeout:25];(way["building"]'+a+';way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)$"]'+a+';node["name"]["shop"]'+a+';node["name"]["amenity"]'+a+');out geom tags;';let j,why="";
+ for(const u of CBE){const ac=new AbortController(),to=setTimeout(()=>ac.abort(),15000);try{const r=await fetch(u,{method:"POST",body:"data="+encodeURIComponent(q),signal:ac.signal});if(r.ok){j=await r.json();clearTimeout(to);break}why=u.split("/")[2]+" HTTP "+r.status}catch(e){why=u.split("/")[2]+" "+(e.name==="AbortError"?"timeout":e.message)}clearTimeout(to)}
+ if(!j){CB.nf=performance.now()+8000;CB.lx=null;const nf=cbFallback(cars[sel]);cbSay("⚠ Can't reach OpenStreetMap ("+why+")"+(nf?" — built "+nf+" buildings from cached map tiles instead":"")+". Retrying…",7000);return}
+ const L=[];let nb=0;for(const el of j.elements||[]){try{const t=el.tags||{};
   if(el.type==="node"&&t.name){const p=PX([el.lon,el.lat]),k="p"+el.id;if(!RX.P.has(k)){RX.P.add(k);RX.pois.push({x:p[0],y:p[1],n:t.name,c:PC[t.amenity]||PC[t.shop]||(t.shop?PC.shop:"#6b7280")})}}
   else if(el.type==="way"&&el.geometry){const pts=el.geometry.map(g=>PX([g.lon,g.lat]));
    if(t.building){const k="b"+el.id;if(CB.B.has(k)||pts.length<4)continue;const lv=parseFloat(t["building:levels"]),ht=parseFloat(t.height),H=ht>0?ht:lv>0?lv*3+(parseFloat(t["roof:levels"])||0)*1.5:(t.building==="house"?6:7+hsh(k)*6);
-    let col=t["building:colour"]||t.colour||"";col=/^#[0-9a-f]{6}$/i.test(col)?col:CBN[col.toLowerCase()];
+    let col=t["building:colour"]||t.colour||"";col=/^#[0-9a-f]{6}$/i.test(col)?col:CBN[col.toLowerCase()];nb++;
     CB.B.set(k,{r:pts,pr:{render_height:H,render_min_height:parseFloat(t.min_height)||0,col},m:cent(pts),st:"scan",t:performance.now(),
      sc:GP.v.entities.add({polyline:{positions:C.Cartesian3.fromDegreesArray(el.geometry.flatMap(g=>[g.lon,g.lat])),width:2,material:C.Color.CYAN,clampToGround:true}})})}
-   else if(CBH[t.highway]&&!CB.R.has("r"+el.id)){CB.R.add("r"+el.id);L.push({id:el.id,pts,cl:CBH[t.highway]})}}}
- cbRoads(L)}catch(e){console.warn("cbFetch",e)}finally{CB.busy=false}}
+   else if(CBH[t.highway]&&!CB.R.has("r"+el.id)){CB.R.add("r"+el.id);L.push({id:el.id,pts,cl:CBH[t.highway]})}}}catch(e){console.warn("osm element",e)}}
+ cbRoads(L);cbSay("◉ OpenStreetMap: "+nb+" new buildings, "+L.length+" roads, "+RX.pois.length+" places — constructing…",2500)}
+ catch(e){cbSay("⚠ Street build error: "+(e&&e.message||e),10000);console.warn(e);CB.nf=performance.now()+8000;CB.lx=null}finally{CB.busy=false}}
 function cbTick(){if(!CB.on||!GP.on||!GP.v)return;const c=cars[sel];if(!c||c.x==null)return;const C=Cesium,now=performance.now();
- if(!CB.busy&&now>CB.nf&&(CB.lx==null||Math.hypot(c.x-CB.lx,c.y-CB.ly)>130)){CB.lx=c.x;CB.ly=c.y;cbFetch(c.lat,c.lng)}
+ try{if(!CB.busy&&now>CB.nf&&(CB.lx==null||Math.hypot(c.x-CB.lx,c.y-CB.ly)>130)){CB.lx=c.x;CB.ly=c.y;cbFetch(c.lat,c.lng)}
  const fx=Math.sin(c.h),fy=Math.cos(c.h);let sc=0,bl=0;
- for(const [k,e] of CB.B){const dd=Math.hypot(e.m[0]-c.x,e.m[1]-c.y);if(dd>520){cbDrop(e);CB.B.delete(k);continue}const ah=(e.m[0]-c.x)*fx+(e.m[1]-c.y)*fy;
-  if(e.st==="scan"){sc++;if(dd<190&&(ah>-25||dd<70)&&now-e.t>700){const b=mkB(e.r,e.pr,k);cbDel(e.sc);e.sc=null;if(!b){e.st="skip";continue}
-    const ll=QX(e.m);e.gh=cbG(ll[0],ll[1]);e.b=b;e.H=e.pr.render_height;e.up=C.Cartesian3.normalize(C.Cartesian3.fromDegrees(ll[0],ll[1],e.gh),new C.Cartesian3());e.p=cbPrim(b.w,e.gh);CB.pc.add(e.p);e.st="rise";e.t=now}}
+ for(const [k,e] of CB.B){try{const dd=Math.hypot(e.m[0]-c.x,e.m[1]-c.y);if(dd>520){cbDrop(e);CB.B.delete(k);continue}const ah=(e.m[0]-c.x)*fx+(e.m[1]-c.y)*fy;
+  if(e.st==="scan"){sc++;const ll0=QX(e.m);if(dd<230&&(ah>-40||dd<90)&&now-e.t>400&&(cbH(ll0[0],ll0[1])!==undefined||now-e.t>6000)){const b=mkB(e.r,e.pr,k);cbDel(e.sc);e.sc=null;if(!b){e.st="skip";continue}
+    const ll=QX(e.m);e.gh=cbG(ll[0],ll[1]);e.b=b;e.H=e.pr.render_height;e.up=C.Cartesian3.normalize(C.Cartesian3.fromDegrees(ll[0],ll[1],e.gh),new C.Cartesian3());e.p=cbPrim(b.w,e.gh);e.p.modelMatrix=C.Matrix4.fromTranslation(C.Cartesian3.multiplyByScalar(e.up,-(e.H+4),new C.Cartesian3()));CB.pc.add(e.p);e.st="rise";e.t=now}}
   else if(e.st==="rise"){bl++;const q=Math.min(1,(now-e.t)/1600),v=1-Math.pow(1-q,3);e.p.modelMatrix=C.Matrix4.fromTranslation(C.Cartesian3.multiplyByScalar(e.up,-(e.H+4)*(1-v),new C.Cartesian3()));
    if(q>=1){e.st="done";e.p.modelMatrix=C.Matrix4.IDENTITY;e.pd=cbPrim(e.b.d,e.gh);CB.pc.add(e.pd)}}
-  else if(e.st==="done")bl++}
- RX.hd.textContent="◉ BUILDING STREET IN 3D · "+(sc+bl)+" buildings found (OpenStreetMap) · "+bl+" constructed · "+RX.pois.length+" shops/places · "+CB.R.size+" roads"}
-function cbMode(on){if(!GP.v||CB.on===on)return;const C=Cesium,v=GP.v;CB.on=on;if(GP.ts)GP.ts.show=!on;
- if(on){cbGround();v.scene.globe.show=true;if(!CB.pc){CB.pc=new C.PrimitiveCollection();v.scene.primitives.add(CB.pc)}CB.lx=null;CB.nf=0;RX.hd.style.display="block";RX.hd.textContent="◉ Scanning the street…"}
- else{if(v.scene.globe)v.scene.globe.show=false;for(const e of CB.B.values())cbDel(e.sc);CB.B.clear();CB.R.clear();if(CB.pc)CB.pc.removeAll();RX.pois.length=0;RX.P.clear();RX.hd.style.display="none"}}
+  else if(e.st==="done")bl++}catch(er){e.st="skip";console.warn("building",er);CB.err=er.message}}
+ if(now>CB.hold)cbSay("◉ BUILDING STREET IN 3D · "+(sc+bl)+" buildings (OpenStreetMap) · "+bl+" constructed · "+RX.pois.length+" places · "+CB.R.size+" roads"+(CB.err?" · last error: "+CB.err:""))}
+ catch(e){cbSay("⚠ Street build error: "+(e&&e.message||e),10000);console.warn(e)}}
+function cbMode(on){if(!GP.v||CB.on===on)return;const C=Cesium,v=GP.v;
+ if(on){if(!CB.pc){CB.pc=new C.PrimitiveCollection();v.scene.primitives.add(CB.pc)}CB.pc.show=true;
+  try{cbGround();v.scene.globe.show=true;if(GP.ts)GP.ts.show=false}catch(e){cbSay("⚠ Ground setup failed: "+(e&&e.message||e),10000);console.warn(e)}
+  CB.on=true;CB.lx=null;CB.nf=0;CB.err=null;cbSay("◉ Scanning the street…")}
+ else{CB.on=false;if(GP.ts)GP.ts.show=true;if(v.scene.globe)v.scene.globe.show=false;for(const e of CB.B.values())cbDel(e.sc);CB.B.clear();CB.R.clear();if(CB.pc)CB.pc.removeAll();RX.pois.length=0;RX.P.clear();RX.hd.style.display="none"}}
 ["rch","rdr","rst"].forEach(i=>$(i).addEventListener("click",()=>GP.on&&cbMode(true)));["rea","rtp"].forEach(i=>$(i).addEventListener("click",()=>GP.on&&cbMode(false)));
 setInterval(cbTick,150);
 
