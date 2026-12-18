@@ -769,14 +769,14 @@ function phCrowd(c){const C=Cesium,v=GP.v;
  mk(GP.PD,24,s=>({ellipsoid:{radii:new C.Cartesian3(.22,.22,.85),material:mat(s)}}));
  const place=(arr,src,up,ok)=>{const L=src.filter(a=>a.x!=null&&ok(a)).map(a=>[Math.hypot(a.x-c.x,a.y-c.y),a]).filter(q=>q[0]<260).sort((p,q)=>p[0]-q[0]);
   arr.forEach((s,i)=>{const a=L[i]&&L[i][1];s.e.show=!!a;if(!a)return;const lg=LNG0+a.x/MX,lt=LAT0+a.y/MY;
-   if(s.who!==a||GP.rr%GP.cn===s.id){if(s.who!==a)s.gh=GP.gs;s.who=a;try{const cg=C.Cartographic.fromDegrees(lg,lt),h=CB.on?v.scene.globe.getHeight(cg):v.scene.sampleHeight(cg,GP.ex);if(h!==undefined)s.gh=h}catch(e){}}
+   if(s.who!==a||GP.rr%GP.cn===s.id){if(s.who!==a)s.gh=GP.gs;s.who=a;try{const cg=C.Cartographic.fromDegrees(lg,lt),h=(CB.on||CM.on)?v.scene.globe.getHeight(cg):v.scene.sampleHeight(cg,GP.ex);if(h!==undefined)s.gh=h}catch(e){}}
    s.pos=C.Cartesian3.fromDegrees(lg,lt,(s.gh===undefined?GP.gs:s.gh)+up);s.q=C.Transforms.headingPitchRollQuaternion(s.pos,new C.HeadingPitchRoll(a.h||0,0,0));
    if(s.hex!==a.col){s.hex=a.col;s.col=C.Color.fromCssColorString(hexs(a.col))}})};
  place(GP.AV,ambient,.65,a=>a.seg);place(GP.PD,peds,.85,()=>true);GP.rr++}
 function phLoop(){if(!GP.on)return;requestAnimationFrame(phLoop);const C=Cesium,v=GP.v,c=cars[sel];if(!c||c.lng==null)return;const now=performance.now();
  if(GP.lng===undefined){GP.lng=c.lng;GP.lat=c.lat;GP.hd=c.h||0}
  GP.lng+=(c.lng-GP.lng)*.22;GP.lat+=(c.lat-GP.lat)*.22;GP.hd+=((((c.h||0)-GP.hd+Math.PI*3)%(2*Math.PI))-Math.PI)*.2;
- if(now-(GP.t||0)>250){GP.t=now;try{const hs=fw=>{const cg=C.Cartographic.fromDegrees(GP.lng+Math.sin(GP.hd)*fw/MX,GP.lat+Math.cos(GP.hd)*fw/MY);return CB.on?v.scene.globe.getHeight(cg):v.scene.sampleHeight(cg,GP.ex)},h0=hs(0),hf=hs(2),hr=hs(-2);if(h0!==undefined)GP.gh=h0;if(hf!==undefined&&hr!==undefined)GP.sl=Math.atan2(hf-hr,4)}catch(e){}}
+ if(now-(GP.t||0)>250){GP.t=now;try{const hs=fw=>{const cg=C.Cartographic.fromDegrees(GP.lng+Math.sin(GP.hd)*fw/MX,GP.lat+Math.cos(GP.hd)*fw/MY);return(CB.on||CM.on)?v.scene.globe.getHeight(cg):v.scene.sampleHeight(cg,GP.ex)},h0=hs(0),hf=hs(2),hr=hs(-2);if(h0!==undefined)GP.gh=h0;if(hf!==undefined&&hr!==undefined)GP.sl=Math.atan2(hf-hr,4)}catch(e){}}
  const gh=GP.gh===undefined?60:GP.gh;GP.gs=GP.gs===undefined?gh:GP.gs+(gh-GP.gs)*.15;GP.sm=(GP.sm||0)+((GP.sl||0)-(GP.sm||0))*.15;
  const m=C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(GP.lng,GP.lat,GP.gs)),sn=Math.sin(GP.hd),cs=Math.cos(GP.hd),tn=Math.tan(GP.sm),
  loc=(fw,lat,up)=>C.Matrix4.multiplyByPoint(m,new C.Cartesian3(sn*fw+cs*lat,cs*fw-sn*lat,up+fw*tn),new C.Cartesian3());
@@ -789,7 +789,7 @@ function phLoop(){if(!GP.on)return;requestAnimationFrame(phLoop);const C=Cesium,
  if(drv){v.camera.lookAtTransform(C.Matrix4.IDENTITY);v.camera.setView({destination:loc(u8?.18:.4,u8?-.37:-.4,u8?1.16:1.2),orientation:{heading:GP.hd,pitch:GP.sm-.05,roll:0}});return}
  const tg=GPC[realMode]||GPC.chase;GP.cur.r+=(tg.r-GP.cur.r)*.06;GP.cur.p+=(tg.p-GP.cur.p)*.06;
  const bt=realMode==="earth"?0:GP.hd;GP.bh+=((((bt-GP.bh+Math.PI*3)%(2*Math.PI))-Math.PI))*.12;
- v.camera.lookAt(GP.P.body,new C.HeadingPitchRange(GP.bh,GP.cur.p,GP.cur.r))}
+ const cn=CM.on&&realMode==="chase";v.camera.lookAt(cn?loc(2.5,CM.side*1.6,1.1):GP.P.body,new C.HeadingPitchRange(GP.bh+(cn?CM.side*.55+Math.sin(now/3000)*.07:0),GP.cur.p,GP.cur.r))}
 // ===== Peugeot 208 in Cesium: your real mesh -> glTF (built in the browser) =====
 function pgGLB(hex){const m=loadModel();if(!m)return null;const n0=parseInt(hex.slice(1),16),lin=c=>c.map(x=>Math.pow(x,2.2)),
  MT={paint:{c:lin([(n0>>16&255)/255,(n0>>8&255)/255,(n0&255)/255]),m:.75,r:.25},glass:{c:[.01,.02,.03,.42],m:.9,r:.04,a:1},blk:{c:[.005,.005,.006],m:.1,r:.6},mblk:{c:[.03,.03,.04],m:.7,r:.35},chr:{c:[.6,.62,.66],m:1,r:.12},int:{c:[.01,.01,.012],m:0,r:.9},
@@ -824,7 +824,7 @@ function phModelUpdate(c,m,sn,cs,th,dt){const C=Cesium,md=GP.m;if(!md||!GP.mr)re
  GP.sp=(GP.sp||0)+(c.speed||0)/3.6*dt/.32;const br=(c.brake||0)>5,on=md.getNode("brkOn"),off=md.getNode("brkOff");if(on)on.show=br;if(off)off.show=!br;
  for(const w of GP.wk){const n=md.getNode(w.n);if(n)n.matrix=C.Matrix4.fromRotation(C.Matrix3.fromQuaternion(C.Quaternion.fromAxisAngle(C.Cartesian3.UNIT_X,(w.r?-1:1)*GP.sp)))}}
 async function setPhoto(on){if(on&&!(await phStart()))return;GP.on=on;const z=$("cz");if(z)z.style.display=on?"block":"none";$("gl3d").style.display=on?"none":"block";$("bph").classList.toggle("act",on);
- if(on){GP.bh=cars[sel].h||0;GP.v.resize();phLoop()}else if(GP.v){cbMode(false);GP.v.camera.lookAtTransform(Cesium.Matrix4.IDENTITY)}if(on&&(realMode==="chase"||realMode==="driver"))cbMode(true)}
+ if(on){GP.bh=cars[sel].h||0;GP.v.resize();phLoop()}else if(GP.v){strMode(false);GP.v.camera.lookAtTransform(Cesium.Matrix4.IDENTITY)}if(on&&(realMode==="chase"||realMode==="driver"))strMode(true)}
 $("bph").onclick=()=>setPhoto(!GP.on);try{$("gkey").value=localStorage.getItem("gkey")||ION_TOKEN}catch(e){$("gkey").value=ION_TOKEN}
 setInterval(()=>{if(GP.on&&!realOn)setPhoto(false)},500);
 // ===== Cesium street mode: our own building generator (OSM data -> procedural 3D) — robust version =====
@@ -884,8 +884,75 @@ function cbMode(on){if(!GP.v||CB.on===on)return;const C=Cesium,v=GP.v;
   try{cbGround();v.scene.globe.show=true;if(GP.ts)GP.ts.show=false}catch(e){cbSay("⚠ Ground setup failed: "+(e&&e.message||e),10000);console.warn(e)}
   CB.on=true;CB.lx=null;CB.nf=0;CB.err=null;cbSay("◉ Scanning the street…")}
  else{CB.on=false;if(GP.ts)GP.ts.show=true;if(v.scene.globe)v.scene.globe.show=false;for(const e of CB.B.values())cbDel(e.sc);CB.B.clear();CB.R.clear();if(CB.pc)CB.pc.removeAll();RX.pois.length=0;RX.P.clear();RX.hd.style.display="none"}}
-["rch","rdr","rst"].forEach(i=>$(i).addEventListener("click",()=>GP.on&&cbMode(true)));["rea","rtp"].forEach(i=>$(i).addEventListener("click",()=>GP.on&&cbMode(false)));
+["rch","rdr","rst"].forEach(i=>$(i).addEventListener("click",()=>GP.on&&strMode(true)));["rea","rtp"].forEach(i=>$(i).addEventListener("click",()=>GP.on&&strMode(false)));
 setInterval(cbTick,150);
+// ===== Cesium CINEMATIC street: designed shops / apartments / gas stations along the car's roads, passing-by camera, motion blur + depth of field =====
+const CM={on:false,osm:false,P:new Map(),pc:null,nt:0,side:0,tgt:0,cid:0,gas:[],rd:new Set(),amt:0,focus:10,t0:0,png:new WeakMap()};
+function cgGLB(parts){const A={},imgs=[],lin=h=>{const n=parseInt(h.slice(1),16);return[Math.pow((n>>16&255)/255,2.2),Math.pow((n>>8&255)/255,2.2),Math.pow((n&255)/255,2.2)]};
+ const F=[{n:[0,0,1],v:[[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]]},{n:[0,0,-1],v:[[1,-1,-1],[-1,-1,-1],[-1,1,-1],[1,1,-1]]},{n:[1,0,0],v:[[1,-1,1],[1,-1,-1],[1,1,-1],[1,1,1]]},{n:[-1,0,0],v:[[-1,-1,-1],[-1,-1,1],[-1,1,1],[-1,1,-1]]},{n:[0,1,0],v:[[-1,1,1],[1,1,1],[1,1,-1],[-1,1,-1]]},{n:[0,-1,0],v:[[-1,-1,-1],[1,-1,-1],[1,-1,1],[-1,-1,1]]}],U=[[0,1],[1,1],[1,0],[0,0]];
+ const im=cv=>{let i=imgs.indexOf(cv);if(i<0)i=imgs.push(cv)-1;return i};
+ for(const p of parts){const[cx,cy,cz]=p.c,[w,h,d]=p.s;F.forEach((f,fi)=>{const tx=p.tex&&fi===0,key=tx?"T"+im(p.tex):"C"+p.col+"|"+(p.em||0),a=A[key]||(A[key]={p:[],n:[],u:[],i:[],o:0,tx,col:p.col,em:p.em||0,ti:tx?im(p.tex):0});
+  for(let k=0;k<4;k++){const v=f.v[k];a.p.push(cx+v[0]*w/2,cy+v[1]*h/2,cz+v[2]*d/2);a.n.push(f.n[0],f.n[1],f.n[2]);a.u.push(U[k][0],U[k][1])}a.i.push(a.o,a.o+1,a.o+2,a.o,a.o+2,a.o+3);a.o+=4})}
+ const ch=[],bvs=[],acs=[];let off=0;const push=(ta,tg)=>{const bl=Math.ceil(ta.byteLength/4)*4,u=new Uint8Array(bl);u.set(new Uint8Array(ta.buffer,ta.byteOffset,ta.byteLength));bvs.push({buffer:0,byteOffset:off,byteLength:ta.byteLength,target:tg});ch.push(u);off+=bl;return bvs.length-1};
+ const imgJ=[],texJ=[];for(const cv of imgs){let b=CM.png.get(cv);if(!b){const s=atob(cv.toDataURL("image/png").split(",")[1]);b=new Uint8Array(s.length);for(let i=0;i<s.length;i++)b[i]=s.charCodeAt(i);CM.png.set(cv,b)}const bv=push(b);delete bvs[bv].target;imgJ.push({bufferView:bv,mimeType:"image/png"});texJ.push({source:imgJ.length-1,sampler:0})}
+ const mats=[],prims=[];for(const k in A){const a=A[k],P=new Float32Array(a.p),mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];for(let i=0;i<P.length;i++){const q=i%3;if(P[i]<mn[q])mn[q]=P[i];if(P[i]>mx[q])mx[q]=P[i]}
+  const pa=acs.push({bufferView:push(P,34962),componentType:5126,count:P.length/3,type:"VEC3",min:mn,max:mx})-1,na=acs.push({bufferView:push(new Float32Array(a.n),34962),componentType:5126,count:P.length/3,type:"VEC3"})-1,ia=acs.push({bufferView:push(new Uint32Array(a.i),34963),componentType:5125,count:a.i.length,type:"SCALAR"})-1,at={POSITION:pa,NORMAL:na};
+  let m;if(a.tx){const ua=acs.push({bufferView:push(new Float32Array(a.u),34962),componentType:5126,count:P.length/3,type:"VEC2"})-1;at.TEXCOORD_0=ua;const e=NIGHT?.9:.25;m={doubleSided:true,pbrMetallicRoughness:{baseColorTexture:{index:a.ti},metallicFactor:0,roughnessFactor:.8},emissiveTexture:{index:a.ti},emissiveFactor:[e,e,e]}}
+  else{const c=lin(a.col);m={doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[c[0],c[1],c[2],1],metallicFactor:0,roughnessFactor:.85}};if(a.em)m.emissiveFactor=c.map(x=>Math.min(1,Math.pow(x,.45)*a.em))}
+  mats.push(m);prims.push({attributes:at,indices:ia,material:mats.length-1})}
+ const bl=off,bin=new Uint8Array(bl);let o2=0;for(const u of ch){bin.set(u,o2);o2+=u.length}
+ const gl={asset:{version:"2.0"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0}],meshes:[{primitives:prims}],materials:mats,accessors:acs,bufferViews:bvs.filter(Boolean),buffers:[{byteLength:bl}]};if(imgJ.length){gl.images=imgJ;gl.textures=texJ;gl.samplers=[{magFilter:9729,minFilter:9987,wrapS:33071,wrapT:33071}]}
+ const js=new TextEncoder().encode(JSON.stringify(gl)),jl=Math.ceil(js.length/4)*4,tot=28+jl+bl,out=new Uint8Array(tot),dv=new DataView(out.buffer);
+ dv.setUint32(0,0x46546C67,true);dv.setUint32(4,2,true);dv.setUint32(8,tot,true);dv.setUint32(12,jl,true);dv.setUint32(16,0x4E4F534A,true);out.set(js,20);out.fill(32,20+js.length,20+jl);dv.setUint32(20+jl,bl,true);dv.setUint32(24+jl,0x004E4942,true);out.set(bin,28+jl);return out}
+function cmBlock(r,apt){const X=CINX,v=X.CSH[(r()*X.CSH.length)|0],W=apt?11+((r()*3)|0)*1.5:9+((r()*5)|0),fl=apt?4+((r()*3)|0):(r()>.7?2:1),H=apt?3.6+fl*3:(fl===1?4.9:8),D=apt?11:9,wc=["#e8dcc6","#efe9dc","#d9c9ae","#e6d5c3","#cfd8dc"][(r()*5)|0],P=[],A=(cx,cy,cz,w,h,d,col,o)=>P.push(Object.assign({c:[cx,cy,cz],s:[w,h,d],col},o||{}));
+ A(0,H/2,0,W,H,D,wc,{tex:X.facade(v,W,H,apt,(r()*3)|0).image});A(0,-1.5,0,W,3,D,wc);A(0,H+.2,0,W+.2,.4,D+.2,"#b9b1a2");
+ if(!apt)A(0,3.05,D/2+.6,W-1.4,.1,1.2,v.col);for(let i=0,n=1+((r()*2)|0);i<n;i++)A(-W/2+1.5+r()*(W-3),H+.75,-D/4+r()*2,1,.7,.8,"#c9cdd1");
+ if(r()>.35)A(-W/2+1+r()*(W-2),H+.8,D/2-1,.9,.9,.12,"#e9e9e9");if(apt)A(W/4,H+1.1,0,1.6,1.4,1.6,"#6f757c");return{P,W,D,fr:v.n}}
+function cmGas(r){const X=CINX,br=X.GBR[(r()*3)|0],P=[],A=(cx,cy,cz,w,h,d,col,o)=>P.push(Object.assign({c:[cx,cy,cz],s:[w,h,d],col},o||{})),W=22,D=22,cz=D/2-8.5;
+ A(0,.03,0,W,.06,D,"#4a4d52");A(0,-1.5,0,W,3,D,"#4a4d52");A(0,5.3,cz,18,.55,9,"#f1f2f4");A(0,5.0,cz,18.1,.3,9.1,br.c,{em:.35});A(0,5.62,cz,18.1,.14,9.1,br.c,{em:.35});A(0,4.95,cz,17.4,.04,8.4,"#fff6dc",{em:1});
+ for(const px of[-7.5,7.5])for(const pz of[-3.5,3.5])A(px,2.5,cz+pz,.5,5,.5,"#dcdfe3");
+ for(const ix of[-4.5,4.5]){A(ix,.16,cz,5.6,.2,1.2,"#9a9a96");for(const px of[-1.2,1.2])for(const sd of[-1,1]){A(ix+px,1,cz+sd*.38,.55,1.6,.4,"#f2f2f2");A(ix+px,1.45,cz+sd*.38,.56,.35,.41,br.c,{em:.3});A(ix+px,1.1,cz+sd*.62,.4,.28,.05,"#101820")}}
+ const sv=X.cvs(512,160),x=sv.getContext("2d");x.fillStyle="#17222b";x.fillRect(0,0,512,160);const g=x.createLinearGradient(0,40,0,160);g.addColorStop(0,NIGHT?"#ffe7a8":"#27465a");g.addColorStop(1,NIGHT?"#ffcf70":"#10222d");x.fillStyle=g;x.fillRect(20,50,472,100);x.fillStyle=br.c;x.fillRect(0,0,512,42);x.fillStyle="#fff";x.font="bold 30px Arial";x.textAlign="center";x.fillText(br.n+"  SHOP 24/24",256,32);
+ A(0,2.1,-D/2+3.2,11,4.2,5.5,"#e9e6df",{tex:sv});A(0,4.0,-D/2+3.2,11.1,.5,5.6,br.c,{em:.3});
+ const pc=X.cvs(256,128),px=pc.getContext("2d");px.fillStyle="#122028";px.fillRect(0,0,256,128);px.fillStyle=br.c;px.fillRect(0,0,256,34);px.fillStyle="#fff";px.font="bold 24px Arial";px.textAlign="center";px.fillText(br.n,128,26);px.font="bold 19px monospace";px.fillStyle="#ffd54a";["GASOIL    11.20","SUPER     12.45"].forEach((t,i)=>px.fillText(t,128,66+i*30));
+ A(W/2-1.2,3.5,D/2-1.2,.35,7,.35,"#dcdfe3");A(W/2-1.2,7.6,D/2-1.2,3,2.2,.25,"#122028",{tex:pc});return{P,W,D,fr:br.n,gas:1}}
+function cmCreate(sg,s,side,key){const X=CINX,r=X.crng(key),a=r(),cx=sg.a.x+sg.ux*s,cy=sg.a.y+sg.uy*s,hw=sg.hw||sg.w/2||4;
+ const gasOk=hw>=3.5&&a<.12&&!CM.gas.some(p=>Math.hypot(p[0]-cx,p[1]-cy)<150),empty=a>.93,o=gasOk?cmGas(r):empty?null:cmBlock(r,r()<.3),D=o?o.D:6,sb=gasOk?2.6:3.8,off=hw+sb+D/2,px=cx+sg.rx*side*off,py=cy+sg.ry*side*off,rad=o?Math.hypot(o.W,o.D)/2*.85:3;
+ for(const p of CM.P.values())if(Math.hypot(p.x-px,p.y-py)<p.rad+rad)return;
+ for(const q of CM.near)if(q!==sg){const ex=q.b.x-q.a.x,ey=q.b.y-q.a.y,l2=ex*ex+ey*ey||1,t=Math.max(0,Math.min(1,((px-q.a.x)*ex+(py-q.a.y)*ey)/l2));if(Math.hypot(px-q.a.x-ex*t,py-q.a.y-ey*t)<(q.hw||q.w/2||4)+rad*.8)return}
+ const P=o?o.P.slice():[],D2=D/2+sb-.9,A=(cx,cy,cz,w,h,d,col,e)=>P.push({c:[cx,cy,cz],s:[w,h,d],col,em:e});
+ if(r()>.4){const lx=(r()-.5)*8;A(lx,3.1,D2,.12,6.2,.12,"#555a60");A(lx,6.2,D2-.4,.12,.12,.9,"#555a60");A(lx,6.1,D2-.8,.4,.1,.25,"#fff2c4",1)}
+ if(r()>.5){const tx=(r()-.5)*9;A(tx,1.3,D2,.3,2.6,.3,"#6b4a2b");A(tx,3.3,D2,2.6,1.8,2.6,"#3f7f3a");A(tx,4.5,D2,1.6,1.2,1.6,"#4f9a47")}
+ const e={x:px,y:py,rad,gas:o&&o.gas,fr:o&&o.fr,m:null};CM.P.set(key,e);if(!P.length)return;if(e.gas)CM.gas.push([px,py]);
+ const nx=-side*sg.rx,ny=-side*sg.ry,ll=QX([px,py]),C=Cesium;e.mat=C.Matrix4.multiply(C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(ll[0],ll[1],cbG(ll[0],ll[1]))),C.Matrix4.fromRotationTranslation(C.Matrix3.fromArray([nx,ny,0,-ny,nx,0,0,0,1])),new C.Matrix4());
+ C.Model.fromGltfAsync({gltf:cgGLB(P),shadows:C.ShadowMode.ENABLED}).then(m=>{if(!CM.on||CM.P.get(key)!==e){m.destroy&&m.destroy();return}m.modelMatrix=e.mat;e.m=m;CM.pc.add(m)}).catch(er=>{CM.err=er&&er.message||String(er);console.warn("cm model",er)})}
+function cmRoads(L){const C=Cesium;if(!L.length)return;try{if(!C.GroundPolylinePrimitive.isSupported(GP.v.scene))return}catch(e){return}
+ const gp=(ls,col,wf)=>{const ins=[];for(const sg of ls){try{ins.push(new C.GeometryInstance({geometry:new C.GroundPolylineGeometry({positions:C.Cartesian3.fromDegreesArray([].concat(QX([sg.a.x,sg.a.y]),QX([sg.b.x,sg.b.y]))),width:wf(sg)}),attributes:{color:C.ColorGeometryInstanceAttribute.fromColor(cbC(col))}}))}catch(e){}}if(ins.length)CM.pc.add(new C.GroundPolylinePrimitive({geometryInstances:ins,appearance:new C.PolylineColorAppearance()}))};
+ try{gp(L,"#c9c4b8",s=>(s.w||8)+4);gp(L,"#3a3f46",s=>s.w||8);gp(L.filter(s=>(s.w||8)>=7),"#ecebe6",()=>.25)}catch(e){console.warn("cm roads",e)}}
+function cmUpdate(c,now){if(now<CM.nt)return;CM.nt=now+450;CM.near=G.segs.filter(sg=>Math.hypot((sg.a.x+sg.b.x)/2-c.x,(sg.a.y+sg.b.y)/2-c.y)<sg.len/2+260);
+ for(const[k,p]of CM.P)if(Math.hypot(p.x-c.x,p.y-c.y)>280){if(p.m)CM.pc.remove(p.m);CM.P.delete(k);const i=CM.gas.findIndex(q=>q[0]===p.x&&q[1]===p.y);if(i>=0)CM.gas.splice(i,1)}
+ const L=[],seen=new Set();for(const sg of CM.near){const k=[sg.a.x|0,sg.a.y|0,sg.b.x|0,sg.b.y|0].sort().join(",");if(CM.rd.has(k)||seen.has(k))continue;if(Math.hypot((sg.a.x+sg.b.x)/2-c.x,(sg.a.y+sg.b.y)/2-c.y)>sg.len/2+320)continue;seen.add(k);L.push(sg)}L.forEach(sg=>CM.rd.add([sg.a.x|0,sg.a.y|0,sg.b.x|0,sg.b.y|0].sort().join(",")));cmRoads(L);
+ const ll=QX([c.x,c.y]);if(cbH(ll[0],ll[1])===undefined&&now-CM.t0<7000)return;let made=0;
+ for(const sg of CM.near){if(sg.len<10)continue;sg._c=sg._c||++CM.cid;for(let j=0,pit=14;j*pit+7<sg.len;j++){const s=j*pit+7;if(Math.hypot(sg.a.x+sg.ux*s-c.x,sg.a.y+sg.uy*s-c.y)>210)continue;
+  for(const side of[-1,1]){const key=sg._c+":"+j+":"+side;if(CM.P.has(key)||CM.P.has("x"+key)||made>=3)continue;made++;cmCreate(sg,s,side,key);if(!CM.P.has(key))CM.P.set("x"+key,{x:1e9,y:1e9,rad:0})}}}
+ const sh=Math.sin(c.h),ch=Math.cos(c.h);let wl=0,wr=0;for(const p of CM.P.values()){if(p.x>1e8)continue;const dx=p.x-c.x,dy=p.y-c.y,lo=dx*sh+dy*ch,la=dx*ch-dy*sh,d=Math.hypot(dx,dy);if(lo<-12||lo>45||d>60)continue;const w=1/(1+d/18);if(la>0)wr+=w;else wl+=w}
+ CM.tgt=wr+wl>.08?(wr-wl)/(wr+wl):0}
+function cmTick(){if(!CM.on||!GP.on||!GP.v)return;const c=cars[sel];if(!c||c.x==null)return;const now=performance.now();
+ try{cmUpdate(c,now);CM.side+=(CM.tgt-CM.side)*.04;CM.amt=Math.min(1,(c.speed||0)/90)*.04;CM.focus=Math.max(3,GP.cur.r);if(CM.fx)CM.fx.enabled=(c.speed||0)>4;
+  if(now>CB.hold){let n=0,g=0;for(const p of CM.P.values())if(p.m){n++;if(p.gas)g++}cbSay("🎬 CINEMATIC · "+n+" buildings built · "+g+" gas station"+(g==1?"":"s")+" · "+CM.rd.size+" road segments"+(CM.err?" · last error: "+CM.err:""))}}
+ catch(e){cbSay("⚠ Cinematic error: "+(e&&e.message||e),8000);console.warn(e)}}
+function cineMode(on){if(!GP.v||CM.on===on)return;if(on&&typeof CINX==="undefined"){cbSay("⚠ Cinematic needs the 3D car view to be available (WebGL).",8000);return}const C=Cesium,v=GP.v;
+ if(on){try{cbGround();v.scene.globe.show=true;if(GP.ts)GP.ts.show=false}catch(e){cbSay("⚠ Ground setup failed: "+(e&&e.message||e),8000);return}
+  if(!CM.pc){CM.pc=new C.PrimitiveCollection();v.scene.primitives.add(CM.pc)}
+  if(!CM.fx&&!CM.fxBad){try{v.cesiumWidget.showRenderLoopErrors=false;CM.fx=new C.PostProcessStage({name:"cinemaBlur",fragmentShader:"uniform sampler2D colorTexture;uniform sampler2D depthTexture;uniform float amt;uniform float focus;in vec2 v_textureCoordinates;\nvoid main(){float d=czm_readDepth(depthTexture,v_textureCoordinates);vec4 ec=czm_windowToEyeCoordinates(gl_FragCoord.xy,d);float dist=-ec.z/ec.w;float coc=clamp(abs(dist-focus)/(focus*1.3),0.,1.);float len=amt*coc;vec4 s=vec4(0.);float n=0.;\nfor(int i=-9;i<=9;i++){float f=float(i)/9.;float w=1.-abs(f)*.6;s+=texture(colorTexture,v_textureCoordinates+vec2(f*len,f*len*.1))*w;n+=w;}\nvec4 col=s/n;float vg=length(v_textureCoordinates-.5);col.rgb*=1.-.4*smoothstep(.35,.85,vg);out_FragColor=col;}",uniforms:{amt:()=>CM.amt,focus:()=>CM.focus}});CM.fx.enabled=false;v.scene.postProcessStages.add(CM.fx);
+   v.scene.renderError.addEventListener(()=>{if(CM.fx){CM.fxBad=1;try{v.scene.postProcessStages.remove(CM.fx)}catch(e){}CM.fx=null;v.useDefaultRenderLoop=true;cbSay("Blur effect not supported on this GPU — continuing without it",8000)}})}catch(e){console.warn("fx",e)}}
+  CM.on=true;CM.t0=performance.now();CM.err=null;CM.nt=0;cbSay("🎬 Cinematic: building the street…")}
+ else{CM.on=false;for(const p of CM.P.values())if(p.m)try{CM.pc.remove(p.m)}catch(e){}CM.P.clear();CM.gas.length=0;CM.rd.clear();if(CM.pc)CM.pc.removeAll();if(CM.fx)CM.fx.enabled=false;if(!CB.on){if(GP.ts)GP.ts.show=true;if(v.scene.globe)v.scene.globe.show=false;RX.hd.style.display="none"}}}
+function strMode(on){if(on){if(CM.osm){cineMode(false);cbMode(true)}else{cbMode(false);cineMode(true)}}else{cbMode(false);cineMode(false)}}
+$("bph").insertAdjacentHTML("afterend",'<button class="b g" id="bosm" title="Switch what Chase builds: designed cinematic street, or real OpenStreetMap buildings">🎬 Cinematic street</button>');
+$("bosm").onclick=()=>{CM.osm=!CM.osm;$("bosm").textContent=CM.osm?"🏗 Real-data build":"🎬 Cinematic street";if(CB.on||CM.on)strMode(true)};
+setInterval(cmTick,150);
+
 
 
 let lastS=performance.now(),lastM=0;
@@ -1450,6 +1517,7 @@ function fxInit(){const sz=R.getDrawingBufferSize(new THREE.Vector2());cn_FX.w=s
  cn_FX.mat.uniforms.tC.value=cn_FX.rt.texture;cn_FX.mat.uniforms.tD.value=cn_FX.rt.depthTexture}
 function cineRender(c){try{const sz=R.getDrawingBufferSize(new THREE.Vector2());if(!cn_FX.rt||sz.x!==cn_FX.w||sz.y!==cn_FX.h)fxInit();const u=cn_FX.mat.uniforms;u.near.value=cam.near;u.far.value=cam.far;u.focus.value=Math.max(2,camV.length());u.amt.value=Math.min(1,c.speed/90)*.05;
   R.setRenderTarget(cn_FX.rt);R.clear();R.render(S,cam);R.setRenderTarget(null);R.render(cn_FX.sc,cn_FX.cam)}catch(e){console.warn("cine fx off",e);CIN.nofx=1;R.setRenderTarget(null);R.render(S,cam)}}
+window.CINX={facade:cn_facade,CSH,GBR,crng:cn_crng,cvs:cn_cvs};
 $("bdr").insertAdjacentHTML("afterend",'<button class="b g act" id="bcin" title="Designed shops, apartments and gas stations along the real roads, passing-by camera with motion blur">🎬 Cinematic</button>');
 $("bcin").onclick=()=>{CIN.on=!CIN.on;$("bcin").classList.toggle("act",CIN.on)};
 
