@@ -735,18 +735,18 @@ const ION_TOKEN="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJub25jZSI6Ik1kUVFCcFlDTH
 const GP={on:false,v:null,cur:{r:10,p:-.17},P:{},L:[],ents:[],ex:[],AV:[],PD:[],rr:0,cn:0},GPC={earth:{r:260,p:-.75},chase:{r:10,p:-.17},driver:{r:.4,p:0},top:{r:90,p:-1.5}};
 const ldS=u=>new Promise((ok,no)=>{const e=document.createElement("script");e.src=u;e.onload=ok;e.onerror=()=>no(new Error("could not load the Cesium engine"));document.head.appendChild(e)});
 async function phStart(){const key=$("gkey").value.trim();
- if(!key){$("hud").textContent="Paste a Cesium ion token (or a Google Maps API key with Map Tiles API enabled), then press Photoreal again.";return false}
+ if(!key){cbSay("Paste a Cesium ion token (or a Google Maps API key with Map Tiles API enabled), then press Photoreal again.",9000);return false}
  try{localStorage.setItem("gkey",key)}catch(e){}
  if(GP.v)return true;
- try{const B="https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/";window.CESIUM_BASE_URL=B;$("hud").textContent="Loading photoreal engine…";
+ try{const B="https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/";window.CESIUM_BASE_URL=B;cbSay("Loading photoreal engine…",9000);
   if(!window.Cesium){const l=document.createElement("link");l.rel="stylesheet";l.href=B+"Widgets/widgets.css";document.head.appendChild(l);await ldS(B+"Cesium.js")}
   const d=document.createElement("div");d.id="cz";d.style.cssText="display:none;width:100%;height:420px;border-radius:8px;overflow:hidden;position:relative;background:#101a24";$("gl3d").after(d);
   const C=Cesium,ion=key.startsWith("eyJ");if(ion)C.Ion.defaultAccessToken=key;
   const v=GP.v=new C.Viewer("cz",{baseLayer:false,baseLayerPicker:false,geocoder:false,homeButton:false,sceneModePicker:false,navigationHelpButton:false,animation:false,timeline:false,fullscreenButton:false,infoBox:false,selectionIndicator:false,globe:false,msaaSamples:4,shadows:true});
-  v.resolutionScale=Math.min(2,window.devicePixelRatio||1);v.scene.skyAtmosphere=new C.SkyAtmosphere();
+  v.cesiumWidget.showRenderLoopErrors=false;v.resolutionScale=Math.min(2,window.devicePixelRatio||1);v.scene.skyAtmosphere=new C.SkyAtmosphere();
   v.clock.currentTime=C.JulianDate.now();v.clock.shouldAnimate=false;
   v.shadowMap.softShadows=true;v.shadowMap.size=2048;v.shadowMap.maximumDistance=250;v.shadowMap.darkness=.5;
-  $("hud").textContent="Connecting to the photorealistic 3D tiles…";
+  cbSay("Connecting to the photorealistic 3D tiles…",9000);
   const to={showCreditsOnScreen:true},ts=ion?await C.Cesium3DTileset.fromIonAssetId(2275207,to):await C.Cesium3DTileset.fromUrl("https://tile.googleapis.com/v1/3dtiles/root.json?key="+encodeURIComponent(key),to);
   ts.maximumScreenSpaceError=3;ts.shadows=C.ShadowMode.RECEIVE_ONLY;if(NIGHT)ts.style=new C.Cesium3DTileStyle({color:"color('#6a7aa8')"});
   v.scene.primitives.add(ts);GP.ts=ts;
@@ -760,8 +760,8 @@ async function phStart(){const key=$("gkey").value.trim();
   [-.6,.6].forEach((l,i)=>{part("hl"+i,2.12,l,.8,BX(.4,.08,.16,cc(NIGHT?"#fffbe0":"#fff6c8"),false));part("tl"+i,-2.12,l,.8,BX(.4,.08,.16,new C.ColorMaterialProperty(new C.CallbackProperty(()=>cars[sel].brake>5?BK:DK,false)),false))});
   part("sh",0,0,.04,BX(2.2,4.8,.02,C.Color.BLACK.withAlpha(.3),false));
   v.scene.canvas.addEventListener("pointerdown",()=>{realFree=true;markReal()});
-  $("hud").textContent="Photorealistic 3D tiles connected (real sun position, traffic and pedestrians on). Detail streams in as the camera settles.";return true}
- catch(e){try{GP.v&&GP.v.destroy()}catch(x){}GP.v=null;GP.L=[];GP.ents=[];GP.ex=[];GP.AV=[];GP.PD=[];const z=$("cz");if(z)z.remove();$("hud").textContent="Photoreal failed: "+(e&&e.message||e)+" — check the token/key and your internet connection.";return false}}
+  cbSay("Photorealistic 3D tiles connected (real sun position, traffic and pedestrians on). Detail streams in as the camera settles.",9000);return true}
+ catch(e){try{GP.v&&GP.v.destroy()}catch(x){}GP.v=null;GP.L=[];GP.ents=[];GP.ex=[];GP.AV=[];GP.PD=[];const z=$("cz");if(z)z.remove();cbSay("Photoreal failed: "+(e&&e.message||e)+" — check the token/key and your internet connection.",9000);return false}}
 function phCrowd(c){const C=Cesium,v=GP.v;
  const mk=(arr,n,g)=>{while(arr.length<n){const s={pos:C.Cartesian3.ZERO,q:C.Quaternion.IDENTITY,col:C.Color.GRAY,hex:-1,id:GP.cn++};s.e=v.entities.add({show:false,position:new C.CallbackProperty(()=>s.pos,false),orientation:new C.CallbackProperty(()=>s.q,false),...g(s)});GP.ex.push(s.e);arr.push(s)}};
  const mat=s=>new C.ColorMaterialProperty(new C.CallbackProperty(()=>s.col,false));
@@ -769,14 +769,14 @@ function phCrowd(c){const C=Cesium,v=GP.v;
  mk(GP.PD,24,s=>({ellipsoid:{radii:new C.Cartesian3(.22,.22,.85),material:mat(s)}}));
  const place=(arr,src,up,ok)=>{const L=src.filter(a=>a.x!=null&&ok(a)).map(a=>[Math.hypot(a.x-c.x,a.y-c.y),a]).filter(q=>q[0]<260).sort((p,q)=>p[0]-q[0]);
   arr.forEach((s,i)=>{const a=L[i]&&L[i][1];s.e.show=!!a;if(!a)return;const lg=LNG0+a.x/MX,lt=LAT0+a.y/MY;
-   if(s.who!==a||GP.rr%GP.cn===s.id){if(s.who!==a)s.gh=GP.gs;s.who=a;try{const cg=C.Cartographic.fromDegrees(lg,lt),h=(CB.on||CM.on)?v.scene.globe.getHeight(cg):v.scene.sampleHeight(cg,GP.ex);if(h!==undefined)s.gh=h}catch(e){}}
+   if(s.who!==a||GP.rr%GP.cn===s.id){if(s.who!==a)s.gh=GP.gs;s.who=a;try{const cg=C.Cartographic.fromDegrees(lg,lt),h=(CB.on||CM.on)?cbH(lg,lt):v.scene.sampleHeight(cg,GP.ex);if(h!==undefined)s.gh=h}catch(e){}}
    s.pos=C.Cartesian3.fromDegrees(lg,lt,(s.gh===undefined?GP.gs:s.gh)+up);s.q=C.Transforms.headingPitchRollQuaternion(s.pos,new C.HeadingPitchRoll(a.h||0,0,0));
    if(s.hex!==a.col){s.hex=a.col;s.col=C.Color.fromCssColorString(hexs(a.col))}})};
  place(GP.AV,ambient,.65,a=>a.seg);place(GP.PD,peds,.85,()=>true);GP.rr++}
 function phLoop(){if(!GP.on)return;requestAnimationFrame(phLoop);const C=Cesium,v=GP.v,c=cars[sel];if(!c||c.lng==null)return;const now=performance.now();
  if(GP.lng===undefined){GP.lng=c.lng;GP.lat=c.lat;GP.hd=c.h||0}
  GP.lng+=(c.lng-GP.lng)*.22;GP.lat+=(c.lat-GP.lat)*.22;GP.hd+=((((c.h||0)-GP.hd+Math.PI*3)%(2*Math.PI))-Math.PI)*.2;
- if(now-(GP.t||0)>250){GP.t=now;try{const hs=fw=>{const cg=C.Cartographic.fromDegrees(GP.lng+Math.sin(GP.hd)*fw/MX,GP.lat+Math.cos(GP.hd)*fw/MY);return(CB.on||CM.on)?v.scene.globe.getHeight(cg):v.scene.sampleHeight(cg,GP.ex)},h0=hs(0),hf=hs(2),hr=hs(-2);if(h0!==undefined)GP.gh=h0;if(hf!==undefined&&hr!==undefined)GP.sl=Math.atan2(hf-hr,4)}catch(e){}}
+ if(now-(GP.t||0)>250){GP.t=now;if(CB.on||CM.on)cbPump();try{const hs=fw=>{const cg=C.Cartographic.fromDegrees(GP.lng+Math.sin(GP.hd)*fw/MX,GP.lat+Math.cos(GP.hd)*fw/MY);return(CB.on||CM.on)?(GP.tq&&GP.tq[fw]):v.scene.sampleHeight(cg,GP.ex)},h0=hs(0),hf=hs(2),hr=hs(-2);if(h0!==undefined)GP.gh=h0;if(hf!==undefined&&hr!==undefined)GP.sl=Math.atan2(hf-hr,4)}catch(e){}}
  const gh=GP.gh===undefined?60:GP.gh;GP.gs=GP.gs===undefined?gh:GP.gs+(gh-GP.gs)*.15;GP.sm=(GP.sm||0)+((GP.sl||0)-(GP.sm||0))*.15;
  const m=C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(GP.lng,GP.lat,GP.gs)),sn=Math.sin(GP.hd),cs=Math.cos(GP.hd),tn=Math.tan(GP.sm),
  loc=(fw,lat,up)=>C.Matrix4.multiplyByPoint(m,new C.Cartesian3(sn*fw+cs*lat,cs*fw-sn*lat,up+fw*tn),new C.Cartesian3());
@@ -831,8 +831,8 @@ setInterval(()=>{if(GP.on&&!realOn)setPhoto(false)},500);
 const CB={on:false,B:new Map(),R:new Set(),pc:null,busy:false,lx:null,nf:0,hold:0,cc:new Map()},CBE=["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter","https://overpass.private.coffee/api/interpreter","https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
 const CBN={white:"#f1ece0",beige:"#d9c9ae",yellow:"#e6d28a",grey:"#cfd8dc",gray:"#cfd8dc",red:"#b5523b",brown:"#a98467",pink:"#e8b4b8",orange:"#e0a060"},CBH={motorway:"motorway",trunk:"trunk",primary:"primary",secondary:"secondary",tertiary:"tertiary",unclassified:"minor",residential:"minor",living_street:"minor",service:"service"};
 const cbSay=(t,hold)=>{RX.hd.style.display="block";RX.hd.textContent=t;CB.hold=performance.now()+(hold||0)};
-const cbH=(lg,lt)=>{try{return GP.v.scene.globe.getHeight(Cesium.Cartographic.fromDegrees(lg,lt))}catch(e){}};
-const cbG=(lg,lt)=>{const h=cbH(lg,lt);return h===undefined?(GP.gs||0):h};
+const cbH=(lg,lt)=>{try{const g=GP.v.scene.globe;if(!g.tilesLoaded)return;const h=g.getHeight(Cesium.Cartographic.fromDegrees(lg,lt));return isFinite(h)?h:undefined}catch(e){}};
+const cbG=(lg,lt)=>{const h=cbH(lg,lt);return h===undefined?(isFinite(GP.gs)?GP.gs:0):h};
 const cbC=h=>{let c=CB.cc.get(h);if(!c){c=Cesium.Color.fromCssColorString(h);CB.cc.set(h,c)}return c};
 function cbInst(f,gh,C){const g=f.geometry.coordinates,fl=r=>{const a=[];for(const p of r.slice(0,-1))a.push(p[0],p[1]);return a},p=f.properties,hh=gh===undefined?cbG(g[0][0][0],g[0][0][1]):gh;
  const hi=new C.PolygonHierarchy(C.Cartesian3.fromDegreesArray(fl(g[0])),g.slice(1).map(r=>new C.PolygonHierarchy(C.Cartesian3.fromDegreesArray(fl(r)))));
@@ -841,7 +841,9 @@ function cbPrim(fs,gh){const C=Cesium,ins=[];for(const f of fs){try{ins.push(cbI
  return new C.Primitive({geometryInstances:ins,appearance:new C.PerInstanceColorAppearance({translucent:false,closed:true}),shadows:C.ShadowMode.ENABLED,asynchronous:false})}
 function cbGround(){const C=Cesium,v=GP.v;if(v.scene.globe)return;const g=v.scene.globe=new C.Globe(C.Ellipsoid.WGS84);g.baseColor=cbC("#3a4048");g.shadows=C.ShadowMode.RECEIVE_ONLY;g.depthTestAgainstTerrain=true;
  v.scene.imageryLayers.addImageryProvider(new C.UrlTemplateImageryProvider({url:"https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",maximumLevel:19,credit:"Esri, Maxar, Earthstar Geographics"}));
- try{v.scene.setTerrain(C.Terrain.fromWorldTerrain())}catch(e){console.warn("terrain",e)}}
+ try{const tr=C.Terrain.fromWorldTerrain();v.scene.setTerrain(tr);tr.readyEvent.addEventListener(pv=>{CM.tp=pv});tr.errorEvent.addEventListener(er=>console.warn("terrain",er&&er.message))}catch(e){console.warn("terrain",e)}}
+async function cbTerr(pts){try{if(!CM.tp)return null;const r=await Cesium.sampleTerrainMostDetailed(CM.tp,pts.map(p=>Cesium.Cartographic.fromDegrees(p[0],p[1])));return r.map(c=>c.height)}catch(e){return null}}
+function cbPump(){if(GP.tb||!CM.tp)return;GP.tb=1;const f=fw=>[GP.lng+Math.sin(GP.hd)*fw/MX,GP.lat+Math.cos(GP.hd)*fw/MY];cbTerr([f(0),f(2),f(-2)]).then(h=>{GP.tb=0;if(h&&h.every(isFinite))GP.tq={0:h[0],2:h[1],"-2":h[2]}}).catch(()=>{GP.tb=0})}
 function cbDel(en){if(en)try{GP.v.entities.remove(en)}catch(e){}}
 function cbDrop(e){cbDel(e.sc);try{if(e.p)CB.pc.remove(e.p);if(e.pd)CB.pc.remove(e.pd)}catch(x){}}
 function cbRoads(L){const C=Cesium;if(!L.length)return;
@@ -916,36 +918,36 @@ function cmGas(r){const X=CINX,br=X.GBR[(r()*3)|0],P=[],A=(cx,cy,cz,w,h,d,col,o)
  A(0,2.1,-D/2+3.2,11,4.2,5.5,"#e9e6df",{tex:sv});A(0,4.0,-D/2+3.2,11.1,.5,5.6,br.c,{em:.3});
  const pc=X.cvs(256,128),px=pc.getContext("2d");px.fillStyle="#122028";px.fillRect(0,0,256,128);px.fillStyle=br.c;px.fillRect(0,0,256,34);px.fillStyle="#fff";px.font="bold 24px Arial";px.textAlign="center";px.fillText(br.n,128,26);px.font="bold 19px monospace";px.fillStyle="#ffd54a";["GASOIL    11.20","SUPER     12.45"].forEach((t,i)=>px.fillText(t,128,66+i*30));
  A(W/2-1.2,3.5,D/2-1.2,.35,7,.35,"#dcdfe3");A(W/2-1.2,7.6,D/2-1.2,3,2.2,.25,"#122028",{tex:pc});return{P,W,D,fr:br.n,gas:1}}
-function cmCreate(sg,s,side,key){const X=CINX,r=X.crng(key),a=r(),cx=sg.a.x+sg.ux*s,cy=sg.a.y+sg.uy*s,hw=sg.hw||sg.w/2||4;
+function cmCreate(sg,s,side,key){const X=CINX,r=X.crng(key),a=r(),cx=sg.a.x+sg.ux*s,cy=sg.a.y+sg.uy*s,hw=sg.w/2||4;
  const gasOk=hw>=3.5&&a<.12&&!CM.gas.some(p=>Math.hypot(p[0]-cx,p[1]-cy)<150),empty=a>.93,o=gasOk?cmGas(r):empty?null:cmBlock(r,r()<.3),D=o?o.D:6,sb=gasOk?2.6:3.8,off=hw+sb+D/2,px=cx+sg.rx*side*off,py=cy+sg.ry*side*off,rad=o?Math.hypot(o.W,o.D)/2*.85:3;
  for(const p of CM.P.values())if(Math.hypot(p.x-px,p.y-py)<p.rad+rad)return;
- for(const q of CM.near)if(q!==sg){const ex=q.b.x-q.a.x,ey=q.b.y-q.a.y,l2=ex*ex+ey*ey||1,t=Math.max(0,Math.min(1,((px-q.a.x)*ex+(py-q.a.y)*ey)/l2));if(Math.hypot(px-q.a.x-ex*t,py-q.a.y-ey*t)<(q.hw||q.w/2||4)+rad*.8)return}
+ for(const q of CM.near)if(q!==sg){const ex=q.b.x-q.a.x,ey=q.b.y-q.a.y,l2=ex*ex+ey*ey||1,t=Math.max(0,Math.min(1,((px-q.a.x)*ex+(py-q.a.y)*ey)/l2));if(Math.hypot(px-q.a.x-ex*t,py-q.a.y-ey*t)<(q.w/2||4)+rad*.8)return}
  const P=o?o.P.slice():[],D2=D/2+sb-.9,A=(cx,cy,cz,w,h,d,col,e)=>P.push({c:[cx,cy,cz],s:[w,h,d],col,em:e});
  if(r()>.4){const lx=(r()-.5)*8;A(lx,3.1,D2,.12,6.2,.12,"#555a60");A(lx,6.2,D2-.4,.12,.12,.9,"#555a60");A(lx,6.1,D2-.8,.4,.1,.25,"#fff2c4",1)}
  if(r()>.5){const tx=(r()-.5)*9;A(tx,1.3,D2,.3,2.6,.3,"#6b4a2b");A(tx,3.3,D2,2.6,1.8,2.6,"#3f7f3a");A(tx,4.5,D2,1.6,1.2,1.6,"#4f9a47")}
  const e={x:px,y:py,rad,gas:o&&o.gas,fr:o&&o.fr,m:null};CM.P.set(key,e);if(!P.length)return;if(e.gas)CM.gas.push([px,py]);
- const nx=-side*sg.rx,ny=-side*sg.ry,ll=QX([px,py]),C=Cesium;e.mat=C.Matrix4.multiply(C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(ll[0],ll[1],cbG(ll[0],ll[1]))),C.Matrix4.fromRotationTranslation(C.Matrix3.fromArray([nx,ny,0,-ny,nx,0,0,0,1])),new C.Matrix4());
- C.Model.fromGltfAsync({gltf:cgGLB(P),shadows:C.ShadowMode.ENABLED}).then(m=>{if(!CM.on||CM.P.get(key)!==e){m.destroy&&m.destroy();return}m.modelMatrix=e.mat;e.m=m;CM.pc.add(m)}).catch(er=>{CM.err=er&&er.message||String(er);console.warn("cm model",er)})}
+ const nx=-side*sg.rx,ny=-side*sg.ry,ll=QX([px,py]),C=Cesium;if(!isFinite(px+py+ll[0]+ll[1])){CM.P.delete(key);return}const R3=C.Matrix4.fromRotationTranslation(C.Matrix3.fromArray([nx,ny,0,-ny,nx,0,0,0,1])),gl=cgGLB(P);
+ cbTerr([ll]).then(hh=>{const h=hh&&isFinite(hh[0])?hh[0]:(isFinite(GP.gs)?GP.gs:0);e.mat=C.Matrix4.multiply(C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(ll[0],ll[1],h)),R3,new C.Matrix4());return C.Model.fromGltfAsync({gltf:gl,shadows:C.ShadowMode.ENABLED})}).then(m=>{if(!CM.on||CM.P.get(key)!==e||!isFinite(e.mat[12]+e.mat[13]+e.mat[14])){m.destroy&&m.destroy();return}m.modelMatrix=e.mat;e.m=m;CM.pc.add(m)}).catch(er=>{CM.err=er&&er.message||String(er);console.warn("cm model",er)})}
 function cmRoads(L){const C=Cesium;if(!L.length)return;try{if(!C.GroundPolylinePrimitive.isSupported(GP.v.scene))return}catch(e){return}
  const gp=(ls,col,wf)=>{const ins=[];for(const sg of ls){try{ins.push(new C.GeometryInstance({geometry:new C.GroundPolylineGeometry({positions:C.Cartesian3.fromDegreesArray([].concat(QX([sg.a.x,sg.a.y]),QX([sg.b.x,sg.b.y]))),width:wf(sg)}),attributes:{color:C.ColorGeometryInstanceAttribute.fromColor(cbC(col))}}))}catch(e){}}if(ins.length)CM.pc.add(new C.GroundPolylinePrimitive({geometryInstances:ins,appearance:new C.PolylineColorAppearance()}))};
  try{gp(L,"#c9c4b8",s=>(s.w||8)+4);gp(L,"#3a3f46",s=>s.w||8);gp(L.filter(s=>(s.w||8)>=7),"#ecebe6",()=>.25)}catch(e){console.warn("cm roads",e)}}
 function cmUpdate(c,now){if(now<CM.nt)return;CM.nt=now+450;CM.near=G.segs.filter(sg=>Math.hypot((sg.a.x+sg.b.x)/2-c.x,(sg.a.y+sg.b.y)/2-c.y)<sg.len/2+260);
  for(const[k,p]of CM.P)if(Math.hypot(p.x-c.x,p.y-c.y)>280){if(p.m)CM.pc.remove(p.m);CM.P.delete(k);const i=CM.gas.findIndex(q=>q[0]===p.x&&q[1]===p.y);if(i>=0)CM.gas.splice(i,1)}
  const L=[],seen=new Set();for(const sg of CM.near){const k=[sg.a.x|0,sg.a.y|0,sg.b.x|0,sg.b.y|0].sort().join(",");if(CM.rd.has(k)||seen.has(k))continue;if(Math.hypot((sg.a.x+sg.b.x)/2-c.x,(sg.a.y+sg.b.y)/2-c.y)>sg.len/2+320)continue;seen.add(k);L.push(sg)}L.forEach(sg=>CM.rd.add([sg.a.x|0,sg.a.y|0,sg.b.x|0,sg.b.y|0].sort().join(",")));cmRoads(L);
- const ll=QX([c.x,c.y]);if(cbH(ll[0],ll[1])===undefined&&now-CM.t0<7000)return;let made=0;
+ if(!CM.tp&&now-CM.t0<8000)return;let made=0;
  for(const sg of CM.near){if(sg.len<10)continue;sg._c=sg._c||++CM.cid;for(let j=0,pit=14;j*pit+7<sg.len;j++){const s=j*pit+7;if(Math.hypot(sg.a.x+sg.ux*s-c.x,sg.a.y+sg.uy*s-c.y)>210)continue;
   for(const side of[-1,1]){const key=sg._c+":"+j+":"+side;if(CM.P.has(key)||CM.P.has("x"+key)||made>=3)continue;made++;cmCreate(sg,s,side,key);if(!CM.P.has(key))CM.P.set("x"+key,{x:1e9,y:1e9,rad:0})}}}
  const sh=Math.sin(c.h),ch=Math.cos(c.h);let wl=0,wr=0;for(const p of CM.P.values()){if(p.x>1e8)continue;const dx=p.x-c.x,dy=p.y-c.y,lo=dx*sh+dy*ch,la=dx*ch-dy*sh,d=Math.hypot(dx,dy);if(lo<-12||lo>45||d>60)continue;const w=1/(1+d/18);if(la>0)wr+=w;else wl+=w}
  CM.tgt=wr+wl>.08?(wr-wl)/(wr+wl):0}
 function cmTick(){if(!CM.on||!GP.on||!GP.v)return;const c=cars[sel];if(!c||c.x==null)return;const now=performance.now();
- try{cmUpdate(c,now);CM.side+=(CM.tgt-CM.side)*.04;CM.amt=Math.min(1,(c.speed||0)/90)*.04;CM.focus=Math.max(3,GP.cur.r);if(CM.fx)CM.fx.enabled=(c.speed||0)>4;
+ try{cmUpdate(c,now);CM.side+=(CM.tgt-CM.side)*.04;CM.amt=Math.min(1,(c.speed||0)/90)*.04;CM.focus=Math.max(3,Cesium.Cartesian3.distance(GP.v.camera.positionWC,GP.P.body));if(CM.fx){CM.fx.uniforms.focalDistance=CM.focus;CM.fx.uniforms.sigma=1.6+Math.min(2.4,(c.speed||0)/25);CM.fx.enabled=(c.speed||0)>4}
   if(now>CB.hold){let n=0,g=0;for(const p of CM.P.values())if(p.m){n++;if(p.gas)g++}cbSay("🎬 CINEMATIC · "+n+" buildings built · "+g+" gas station"+(g==1?"":"s")+" · "+CM.rd.size+" road segments"+(CM.err?" · last error: "+CM.err:""))}}
  catch(e){cbSay("⚠ Cinematic error: "+(e&&e.message||e),8000);console.warn(e)}}
 function cineMode(on){if(!GP.v||CM.on===on)return;if(on&&typeof CINX==="undefined"){cbSay("⚠ Cinematic needs the 3D car view to be available (WebGL).",8000);return}const C=Cesium,v=GP.v;
  if(on){try{cbGround();v.scene.globe.show=true;if(GP.ts)GP.ts.show=false}catch(e){cbSay("⚠ Ground setup failed: "+(e&&e.message||e),8000);return}
   if(!CM.pc){CM.pc=new C.PrimitiveCollection();v.scene.primitives.add(CM.pc)}
-  if(!CM.fx&&!CM.fxBad){try{v.cesiumWidget.showRenderLoopErrors=false;CM.fx=new C.PostProcessStage({name:"cinemaBlur",fragmentShader:"uniform sampler2D colorTexture;uniform sampler2D depthTexture;uniform float amt;uniform float focus;in vec2 v_textureCoordinates;\nvoid main(){float d=czm_readDepth(depthTexture,v_textureCoordinates);vec4 ec=czm_windowToEyeCoordinates(gl_FragCoord.xy,d);float dist=-ec.z/ec.w;float coc=clamp(abs(dist-focus)/(focus*1.3),0.,1.);float len=amt*coc;vec4 s=vec4(0.);float n=0.;\nfor(int i=-9;i<=9;i++){float f=float(i)/9.;float w=1.-abs(f)*.6;s+=texture(colorTexture,v_textureCoordinates+vec2(f*len,f*len*.1))*w;n+=w;}\nvec4 col=s/n;float vg=length(v_textureCoordinates-.5);col.rgb*=1.-.4*smoothstep(.35,.85,vg);out_FragColor=col;}",uniforms:{amt:()=>CM.amt,focus:()=>CM.focus}});CM.fx.enabled=false;v.scene.postProcessStages.add(CM.fx);
-   v.scene.renderError.addEventListener(()=>{if(CM.fx){CM.fxBad=1;try{v.scene.postProcessStages.remove(CM.fx)}catch(e){}CM.fx=null;v.useDefaultRenderLoop=true;cbSay("Blur effect not supported on this GPU — continuing without it",8000)}})}catch(e){console.warn("fx",e)}}
+  if(!CM.fx&&!CM.fxBad){try{v.cesiumWidget.showRenderLoopErrors=false;CM.fx=C.PostProcessStageLibrary.createDepthOfFieldStage();CM.fx.uniforms.delta=1;CM.fx.uniforms.sigma=2.2;CM.fx.uniforms.stepSize=1.2;CM.fx.enabled=false;v.scene.postProcessStages.add(CM.fx);
+   v.scene.renderError.addEventListener((sc,er)=>{const m=String(er&&(er.message||er)||"");CM.rer=(CM.rer||0)+1;if(CM.rer<6)v.useDefaultRenderLoop=true;if(CM.fx&&/shader|glsl|compile|link|program/i.test(m)){CM.fxBad=1;try{v.scene.postProcessStages.remove(CM.fx)}catch(e){}CM.fx=null;cbSay("Blur effect not supported on this GPU — continuing without it",8000)}else if(CM.rer<6)cbSay("⚠ Render problem: "+m.slice(0,120),8000)})}catch(e){console.warn("fx",e)}}
   CM.on=true;CM.t0=performance.now();CM.err=null;CM.nt=0;cbSay("🎬 Cinematic: building the street…")}
  else{CM.on=false;for(const p of CM.P.values())if(p.m)try{CM.pc.remove(p.m)}catch(e){}CM.P.clear();CM.gas.length=0;CM.rd.clear();if(CM.pc)CM.pc.removeAll();if(CM.fx)CM.fx.enabled=false;if(!CB.on){if(GP.ts)GP.ts.show=true;if(v.scene.globe)v.scene.globe.show=false;RX.hd.style.display="none"}}}
 function strMode(on){if(on){if(CM.osm){cineMode(false);cbMode(true)}else{cbMode(false);cineMode(true)}}else{cbMode(false);cineMode(false)}}
@@ -1489,11 +1491,11 @@ function mkGas(r){const g=new THREE.Group(),br=GBR[(r()*3)|0],W=22,D=22,cm=cn_cM
  const pm=new THREE.MeshBasicMaterial({map:cn_ctex(sc)});cn_box(g,.35,7,.35,cn_cMat("pl",()=>cn_lam(0xdcdfe3)),W/2-1.2,3.5,D/2-1.2);const pn=cn_box(g,3,2.2,.25,pm,W/2-1.2,7.6,D/2-1.2);
  const fw=new THREE.Mesh(new THREE.PlaneGeometry(9,2.3),cn_cMat("shopglass",()=>new THREE.MeshLambertMaterial({color:0x1b3a4c,emissive:0xffcf70,emissiveIntensity:NIGHT?.9:.08})));fw.position.set(0,1.6,-D/2+6.01);g.add(fw);
  return{g,W,D,fr:br.n}}
-function cineCreate(sg,s,side,key,c){const r=cn_crng(key),a=r(),cx=sg.a.x+sg.ux*s,cy=sg.a.y+sg.uy*s,hw=sg.hw||sg.w/2||4;
+function cineCreate(sg,s,side,key,c){const r=cn_crng(key),a=r(),cx=sg.a.x+sg.ux*s,cy=sg.a.y+sg.uy*s,hw=sg.w/2||4;
  const gasOk=hw>=3.5&&a<.12&&!CIN.gas.some(p=>Math.hypot(p[0]-cx,p[1]-cy)<150),empty=a>.93;
  const o=gasOk?mkGas(r):empty?null:mkBlock(r,r()<.3),D=o?o.D:6,sb=gasOk?2.6:3.8,off=hw+sb+D/2,px=cx+sg.rx*side*off,py=cy+sg.ry*side*off,rad=o?Math.hypot(o.W,o.D)/2*.85:3;
  for(const p of CIN.P.values())if(Math.hypot(p.x-px,p.y-py)<p.rad+rad)return;
- for(const q of CIN.near)if(q!==sg){const ex=q.b.x-q.a.x,ey=q.b.y-q.a.y,l2=ex*ex+ey*ey||1,t=Math.max(0,Math.min(1,((px-q.a.x)*ex+(py-q.a.y)*ey)/l2));if(Math.hypot(px-q.a.x-ex*t,py-q.a.y-ey*t)<(q.hw||q.w/2||4)+rad*.8)return}
+ for(const q of CIN.near)if(q!==sg){const ex=q.b.x-q.a.x,ey=q.b.y-q.a.y,l2=ex*ex+ey*ey||1,t=Math.max(0,Math.min(1,((px-q.a.x)*ex+(py-q.a.y)*ey)/l2));if(Math.hypot(px-q.a.x-ex*t,py-q.a.y-ey*t)<(q.w/2||4)+rad*.8)return}
  const g=new THREE.Group();if(o){g.add(o.g);if(gasOk)CIN.gas.push([px,py])}
  const lamp=cn_cMat("lp",()=>cn_lam(0x555a60));if(r()>.4){const lx=(r()-.5)*8,lz=D/2+sb-.9;cn_box(g,.12,6.2,.12,lamp,lx,3.1,lz);cn_box(g,.9,.12,.12,lamp,lx,6.2,lz-.4);cn_box(g,.4,.1,.25,cn_cMat("lh",()=>new THREE.MeshBasicMaterial({color:0xfff2c4})),lx,6.1,lz-.8)}
  if(r()>.5){const tx=(r()-.5)*9,tz=D/2+sb-.9;cn_box(g,.3,2.6,.3,cn_cMat("tr",()=>cn_lam(0x6b4a2b)),tx,1.3,tz);const cr=new THREE.Mesh(new THREE.SphereGeometry(1.5,8,6),cn_cMat("cr",()=>cn_lam(0x3f7f3a)));cr.position.set(tx,3.6,tz);g.add(cr)}
@@ -1505,7 +1507,7 @@ function cineUpdate(c){const now=performance.now();if(now<CIN.nt)return;CIN.nt=n
   for(const side of[-1,1]){const key=sg._c+":"+j+":"+side;if(CIN.P.has(key)||CIN.P.has("x"+key))continue;if(made<5){made++;cineCreate(sg,s,side,key,c);if(!CIN.P.has(key))CIN.P.set("x"+key,{g:new THREE.Group(),x:1e9,y:1e9,rad:0})}}}}
  const sh=Math.sin(c.h),ch=Math.cos(c.h);let wl=0,wr=0;for(const p of CIN.P.values()){if(p.x>1e8)continue;const dx=p.x-c.x,dy=p.y-c.y,lo=dx*sh+dy*ch,la=dx*ch-dy*sh,d=Math.hypot(dx,dy);if(lo<-12||lo>45||d>60)continue;const w=1/(1+d/18);if(la>0)wr+=w;else wl+=w}
  CIN.tgt=wr+wl>.08?(wr-wl)/(wr+wl):0}
-function cineCam(c,t1,t2){CIN.side+=(CIN.tgt-CIN.side)*.03;const hw=Math.min((c.seg&&(c.seg.hw||c.seg.w/2))||4,6),s=CIN.side,t=performance.now()/1000;
+function cineCam(c,t1,t2){CIN.side+=(CIN.tgt-CIN.side)*.03;const hw=Math.min((c.seg&&c.seg.w/2)||4,6),s=CIN.side,t=performance.now()/1000;
  t2.set(-5.2+Math.sin(t*.35)*.5,1.25+Math.sin(t*.27)*.12,-s*(hw+1.6)+(Math.abs(s)<.3?3*Math.sin(t*.2):0));t1.set(3.2,.95,s*2.4)}
 const cn_FX={rt:null};
 function fxInit(){const sz=R.getDrawingBufferSize(new THREE.Vector2());cn_FX.w=sz.x;cn_FX.h=sz.y;if(cn_FX.rt)cn_FX.rt.dispose();
