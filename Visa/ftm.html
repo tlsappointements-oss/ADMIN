@@ -262,7 +262,7 @@ function shR(s,at,n){return s.split(' ').map(t=>{const m=RR.exec(t);if(!m)return
 function shF(f,at,n,SN,own){return f.split(/("(?:[^"]|"")*")/).map((seg,i)=>i%2?seg:seg.replace(/(?<![\w.$])(?:('[^']+'|&apos;.+?&apos;|[A-Za-z_][\w.]*)!)?(\$?[A-Z]{1,3}\$?\d+)(?::(\$?[A-Z]{1,3}\$?\d+))?(?![\w(])/g,(m,pf,a,b)=>{
   const sh=pf?pf.replace(/^('|&apos;)|('|&apos;)$/g,''):null;if(sh?sh!==SN:!own)return m;
   const f1=x=>x.replace(/(\$?[A-Z]{1,3}\$?)(\d+)/,(y,c,r)=>c+(+r>at?+r+n:r));return(pf?pf+'!':'')+f1(a)+(b?':'+f1(b):'')})).join('')}
-function shiftSheet(T,at,n,SN){
+function shiftSheet(T,at,n,SN){T=T.replace(/<brk id="(\d+)"/g,(m,r)=>+r>at?'<brk id="'+(+r+n)+'"':m);
   T=T.replace(/<row r="(\d+)"/g,(m,r)=>+r>at?'<row r="'+(+r+n)+'"':m).replace(/<c r="([A-Z]+)(\d+)"/g,(m,c,r)=>+r>at?'<c r="'+c+(+r+n)+'"':m);
   T=T.replace(/<mergeCells([^>]*)>([\s\S]*?)<\/mergeCells>/,(m,a,body)=>{const out=[];for(const x of body.matchAll(/<mergeCell ref="([^"]+)"\/>/g)){const q=RR.exec(x[1]);if(!q){out.push(x[1]);continue}
       const r1=+q[3],r2=+q[6];if(r1===at&&r2===at){out.push(x[1]);for(let i=1;i<=n;i++)out.push(q[1]+q[2]+(at+i)+':'+q[4]+q[5]+(at+i))}else out.push(shR(x[1],at,n))}
@@ -290,12 +290,59 @@ function planNums(ops,eds){const cur=ops.map(p=>({row:p.row,no:p.no,s:p.no.split
     if(n>0)for(let i=1;i<=n;i++)out.push({row:e.row,i,no:pre.concat(last+i).join('.')})}
   return{cur,out}}
 function shRdel(s,at){return s.split(' ').map(t=>{const m=RR.exec(t);if(!m)return t;let r1=+m[3],r2=m[6]?+m[6]:r1;if(r1===at&&r2===at)return t;if(r1>at){r1--;r2--}else if(r2>=at)r2--;return m[1]+m[2]+r1+(m[4]?':'+m[4]+m[5]+r2:(r2!==r1?':'+m[1]+m[2]+r2:''))}).join(' ')}
-function delRow(T,at,SN){const re=new RegExp('<row r="'+at+'"[^>]*?(?:/>|>[\\s\\S]*?</row>)');if(!re.test(T))return T;T=T.replace(re,'');
+function delRow(T,at,SN){T=T.replace(/<brk id="(\d+)"/g,(m,r)=>+r>at?'<brk id="'+(+r-1)+'"':m);const re=new RegExp('<row r="'+at+'"[^>]*?(?:/>|>[\\s\\S]*?</row>)');if(!re.test(T))return T;T=T.replace(re,'');
   T=T.replace(/<row r="(\d+)"/g,(m,r)=>+r>at?'<row r="'+(+r-1)+'"':m).replace(/<c r="([A-Z]+)(\d+)"/g,(m,c,r)=>+r>at?'<c r="'+c+(+r-1)+'"':m);
   T=T.replace(/<mergeCells([^>]*)>([\s\S]*?)<\/mergeCells>/,(m,a,body)=>{const out=[];for(const x of body.matchAll(/<mergeCell ref="([^"]+)"\/>/g)){const q=RR.exec(x[1]);if(!q){out.push(x[1]);continue}if(+q[3]===at&&+q[6]===at)continue;out.push(shRdel(x[1],at))}
     return out.length?'<mergeCells count="'+out.length+'">'+out.map(r=>'<mergeCell ref="'+r+'"/>').join('')+'</mergeCells>':''});
   T=T.replace(/<(conditionalFormatting|dataValidation|hyperlink|dimension|autoFilter|ignoredError|f)\b([^>]*)>/g,(m,t,a)=>'<'+t+a.replace(/\b(sqref|ref)="([^"]*)"/g,(x,k,v)=>k+'="'+shRdel(v,at)+'"')+'>');
   return T.replace(/<(f|formula|formula1|formula2)\b([^>]*)>([^<]*)<\/\1>/g,(m,t,a,c)=>'<'+t+a+'>'+shF(c,at,-1,SN,true)+'</'+t+'>')}
+
+/* ===== v5 · Opérations de lignes Excel FIDÈLES : on duplique la ligne modèle complète (pictos à gauche, colonnes, styles, hauteur), les dessins ancrés à la ligne sont dupliqués,
+   les autres sont décalés sans être déformés, la suppression retire aussi ce qui est ancré sur la ligne, commentaires et tableaux suivent. ===== */
+const colIdx=s=>s.split('').reduce((a,c)=>a*26+c.charCodeAt(0)-64,0);
+function rowMapF(f,at,r){return f.split(/("(?:[^"]|"")*")/).map((seg,i)=>i%2?seg:seg.replace(/(?<![\w.$])(?:('[^']+'|&apos;.+?&apos;|[A-Za-z_][\w.]*)!)?(\$?[A-Z]{1,3}\$?\d+)(?::(\$?[A-Z]{1,3}\$?\d+))?(?![\w(])/g,(m,pf,a,b)=>{
+  if(pf)return m;const f1=x=>x.replace(/(\$?[A-Z]{1,3}\$?)(\d+)/,(y,c,q)=>+q===at?c+r:y);return f1(a)+(b?':'+f1(b):'')})).join('')}
+function colWidths(T){const w=[];for(const m of T.matchAll(/<col\b[^>]*>/g)){const a=m[0],mn=/min="(\d+)"/.exec(a),mx=/max="(\d+)"/.exec(a),wd=/width="([\d.]+)"/.exec(a);if(mn&&mx)for(let i=+mn[1];i<=Math.min(+mx[1],200);i++)w[i]=wd?+wd[1]:8.43}return w}
+function fitHt(T,r,text){const m=new RegExp('<row r="'+r+'"([^>]*)>').exec(T);if(!m)return T;const a=m[1],h=/\sht="([\d.]+)"/.exec(a),w=colWidths(T),mm=new RegExp('<mergeCell ref="AJ'+r+':([A-Z]+)'+r+'"').exec(T);
+  let wd=0;for(let i=36;i<=(mm?colIdx(mm[1]):36);i++)wd+=w[i]||8.43;const lines=Math.max(1,Math.ceil(String(text).length/Math.max(8,wd*1.0))),need=lines*14.5;
+  if(h&&+h[1]>=need)return T;if(!h&&!mm)return T;if(!h&&lines<2)return T;
+  return T.replace(m[0],'<row r="'+r+'"'+a.replace(/\s(ht|customHeight)="[^"]*"/g,'')+' ht="'+Math.max(h?+h[1]:15,need)+'" customHeight="1">')}
+function setHt(T,r,t){return fitHt(T,r,t)}
+function cloneRows(T,at,L,STY){const m=new RegExp('<row r="'+at+'"[^>]*?(?:/>|>[\\s\\S]*?</row>)').exec(T);if(!m)return T;let add='';
+  L.forEach((ln,k)=>{const r=at+k+1;
+    const x=m[0].replace(/^<row r="\d+"/,'<row r="'+r+'"').replace(/<c r="([A-Z]+)\d+"/g,'<c r="$1'+r+'"')
+      .replace(/<f\b([^>]*)\/>/g,(q,a)=>/t="shared"/.test(a)?'':q)
+      .replace(/<f\b([^>]*)>([^<]*)<\/f>/g,(q,a,c)=>'<f'+a.replace(/\s(t="shared"|ref="[^"]*"|si="\d+")/g,'')+'>'+rowMapF(c,at,r)+'</f>');
+    add+=x});
+  T=T.replace(m[0],()=>m[0]+add);
+  L.forEach((ln,k)=>{const r=at+k+1;const y=ln.runs&&ln.runs.length?xSetRich(T,'AJ'+r,ln.runs,STY):xSet(T,'AJ'+r,ln.text);if(y!==null)T=y;const z2=xSet(T,'AS'+r,null);if(z2!==null)T=z2;T=fitHt(T,r,ln.text)});return T}
+/* ---- dessins ---- */
+const dRow=(a,w)=>{const m=new RegExp('<xdr:'+w+'>[\\s\\S]*?<xdr:row>(\\d+)</xdr:row>').exec(a);return m?+m[1]:null},dOff=(a,w)=>{const m=new RegExp('<xdr:'+w+'>[\\s\\S]*?<xdr:rowOff>(-?\\d+)</xdr:rowOff>').exec(a);return m?+m[1]:0};
+const dSet=(a,df,dt)=>a.replace(/<xdr:from>[\s\S]*?<\/xdr:from>/,x=>x.replace(/<xdr:row>(\d+)<\/xdr:row>/,(m,r)=>'<xdr:row>'+(+r+df)+'</xdr:row>')).replace(/<xdr:to>[\s\S]*?<\/xdr:to>/,x=>x.replace(/<xdr:row>(\d+)<\/xdr:row>/,(m,r)=>'<xdr:row>'+(+r+dt)+'</xdr:row>'));
+const inAlt=(d,off)=>{const p=d.slice(0,off);return p.lastIndexOf('<mc:AlternateContent')>p.lastIndexOf('</mc:AlternateContent>')};
+function dwInsert(d,at,n){let mx=Math.max(100,...[...d.matchAll(/<xdr:cNvPr id="(\d+)"/g)].map(m=>+m[1]));const B=at;
+  return d.replace(/<xdr:(twoCellAnchor|oneCellAnchor)\b[\s\S]*?<\/xdr:\1>/g,(a,kind,off)=>{const two=kind==='twoCellAnchor',f=dRow(a,'from'),t=two?dRow(a,'to'):f,to=two?dOff(a,'to'):0;if(f===null)return a;
+    if(f>=B)return dSet(a,n,two?n:0);
+    const inRow=f===at-1&&(t===at-1||(two&&t===B&&to===0));
+    if(inRow&&!inAlt(d,off)&&/<xdr:(pic|sp|grpSp|cxnSp)\b/.test(a)&&!/<xdr:graphicFrame/.test(a)){let out=a;for(let i=1;i<=n;i++){out+=dSet(a,i,two?i:0).replace(/<xdr:cNvPr id="\d+"( name="[^"]*")?/g,(m,nm)=>'<xdr:cNvPr id="'+(++mx)+'"'+(nm?nm.replace(/"$/,' '+i+'"'):''))}return out}
+    if(inRow)return a;if(two&&t>=B&&!(t===B&&to===0))return dSet(a,0,n);return a})}
+function dwDelete(d,at){const R=at-1;return d.replace(/<xdr:(twoCellAnchor|oneCellAnchor)\b[\s\S]*?<\/xdr:\1>/g,(a,kind,off)=>{const two=kind==='twoCellAnchor',f=dRow(a,'from'),t=two?dRow(a,'to'):f,to=two?dOff(a,'to'):0;if(f===null)return a;
+    if(f>R)return dSet(a,-1,two?-1:0);
+    if(f===R){if(!two||t===R||(t===R+1&&to===0))return inAlt(d,off)?dSet(a,0,0):'';return dSet(a,0,-1)}
+    if(two&&t>R)return dSet(a,0,-1);return a})}
+/* ---- commentaires (ref + VML), tableaux ---- */
+function cmShift(x,at,n){if(n>0)return x.replace(/(<comment\b[^>]*\sref=")([A-Z]+)(\d+)"/g,(m,p,c,r)=>+r>at?p+c+(+r+n)+'"':m);
+  return x.replace(/<comment\b[^>]*\sref="[A-Z]+(\d+)"[\s\S]*?<\/comment>/g,(m,r)=>+r===at?'':m).replace(/(<comment\b[^>]*\sref=")([A-Z]+)(\d+)"/g,(m,p,c,r)=>+r>at?p+c+(+r-1)+'"':m)}
+function vmlShift(x,at,n){const R=at-1;if(n<0)x=x.replace(/<v:shape\b[\s\S]*?<\/v:shape>/g,s=>{const m=/<x:Row>(\d+)<\/x:Row>/.exec(s);return m&&+m[1]===R&&/ObjectType="Note"/.test(s)?'':s});
+  return x.replace(/<x:Row>(\d+)<\/x:Row>/g,(m,r)=>+r>(n>0?at-1:R)?'<x:Row>'+(+r+(n>0?n:-1))+'</x:Row>':m).replace(/<x:Anchor>([^<]*)<\/x:Anchor>/g,(m,a)=>{const p=a.split(',').map(s=>+s.trim());if(p.length<8)return m;const k=n>0?n:-1;if(p[2]>(n>0?at-1:R)){p[2]+=k;p[6]+=k}else if(p[6]>(n>0?at-1:R))p[6]+=k;return'<x:Anchor>'+p.join(', ')+'</x:Anchor>'})}
+async function shiftOthers(z,pT,SN,at,n,touched){
+  for(const nm of Object.keys(z.files)){if(nm===pT||!(/^xl\/worksheets\/sheet\d+\.xml$/.test(nm)||nm==='xl/workbook.xml'))continue;
+    const x=await z.file(nm).async('string'),y=x.replace(/<(f|formula|formula1|formula2|definedName)\b([^>]*)>([^<]*)<\/\1>/g,(m,t,a,c)=>'<'+t+a+'>'+shF(c,at,n,SN,false)+'</'+t+'>');if(y!==x){z.file(nm,y);touched.add(nm)}}
+  const rf=z.file(pT.replace('worksheets/','worksheets/_rels/')+'.rels');if(!rf)return;const rels=await rf.async('string'),tg=ty=>[...rels.matchAll(/<Relationship\b[^>]*>/g)].map(m=>m[0]).filter(a=>new RegExp('/'+ty+'"').test(a)).map(a=>{const t=/Target="([^"]*)"/.exec(a)[1];return t.startsWith('/')?t.slice(1):'xl/'+t.replace(/^\.\.\//,'')});
+  for(const dp of tg('drawing')){if(!z.file(dp))continue;const d=await z.file(dp).async('string'),d2=n>0?dwInsert(d,at,n):dwDelete(d,at);if(d2!==d){z.file(dp,d2);touched.add(dp)}}
+  for(const cp of tg('comments')){if(!z.file(cp))continue;const c=await z.file(cp).async('string'),c2=cmShift(c,at,n);if(c2!==c){z.file(cp,c2);touched.add(cp)}}
+  for(const vp of tg('vmlDrawing')){if(!z.file(vp))continue;const v=await z.file(vp).async('string'),v2=vmlShift(v,at,n);if(v2!==v){z.file(vp,v2);touched.add(vp)}}
+  for(const tp of tg('table')){if(!z.file(tp))continue;const t=await z.file(tp).async('string'),t2=t.replace(/(<(?:table|autoFilter)\b[^>]*\sref=")([^"]*)"/g,(m,p,v)=>p+(n>0?shR(v,at,n):shRdel(v,at))+'"');if(t2!==t){z.file(tp,t2);touched.add(tp)}}}
 
 async function genXlsm(JSZip,buf,o){const z=await JSZip.loadAsync(buf),log=[],rd=async p=>await z.file(p).async('string');
   const wb=await rd('xl/workbook.xml'),rel=await rd('xl/_rels/workbook.xml.rels');
