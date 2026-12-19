@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr"><head><meta charset="utf-8"><title>FTM Analyst — analyse, CC, fiabilité et mémoire</title>
+<html lang="fr"><head><meta charset="utf-8"><title>FTM Analyst — cerveau, CC existants, fiabilité et mémoire</title>
 <meta name="claude:search" content="Outil d’analyse de fiches de tâche de maintenance (FTM) ferroviaires TGV : contrôle des règles de rédaction, comparaison avec la LCC, identification du système, du composant et du disjoncteur CC à déclencher en suivant les lignes des schémas HSD. Ressemble à un vérificateur de documentation de maintenance.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
@@ -281,10 +281,21 @@ async function shiftOthers(z,pT,SN,at,n,touched){
     const x=await z.file(nm).async('string'),y=x.replace(/<(f|formula|formula1|formula2|definedName)\b([^>]*)>([^<]*)<\/\1>/g,(m,t,a,c)=>'<'+t+a+'>'+shF(c,at,n,SN,false)+'</'+t+'>');if(y!==x){z.file(nm,y);touched.add(nm)}}
   const rf=z.file(pT.replace('worksheets/','worksheets/_rels/')+'.rels');if(rf){const dm=/Target="\.\.\/drawings\/(drawing\d+\.xml)"/.exec(await rf.async('string'));
     if(dm){const dp='xl/drawings/'+dm[1],d=await z.file(dp).async('string'),d2=d.replace(/<xdr:row>(\d+)<\/xdr:row>/g,(m,r)=>+r>=at?'<xdr:row>'+(+r+n)+'</xdr:row>':m);if(d2!==d){z.file(dp,d2);touched.add(dp)}}}}
-function planNums(ops,eds){const cur=ops.map(p=>({row:p.row,no:p.no,s:p.no.split('.').map(Number)})),out=[];
-  for(const e of eds.slice().sort((a,b)=>a.row-b.row)){const n=(e.lines?e.lines.length:1)-1,me=cur.find(c=>c.row===e.row);if(!me||n<1)continue;const d=me.s.length,pre=me.s.slice(0,d-1),last=me.s[d-1];
-    cur.forEach(c=>{if(c===me||c.s.length<d)return;if(pre.every((v,i)=>c.s[i]===v)&&c.s[d-1]>last)c.s[d-1]+=n});
-    for(let i=1;i<=n;i++)out.push({row:e.row,i,no:pre.concat(last+i).join('.')})}return{cur,out}}
+function planNums(ops,eds){const cur=ops.map(p=>({row:p.row,no:p.no,s:p.no.split('.').map(Number),del:false})),out=[];
+  for(const e of eds.slice().sort((a,b)=>a.row-b.row)){const me=cur.find(c=>c.row===e.row);if(!me)continue;
+    const d=me.s.length,pre=me.s.slice(0,d-1),last=me.s[d-1];let n;
+    if(e.delete){me.del=true;n=-1}else if(e.append)n=e.lines?e.lines.length:1;else n=(e.lines?e.lines.length:1)-1;
+    if(!n)continue;
+    cur.forEach(c=>{if(c===me||c.del||c.s.length<d)return;if(pre.every((v,i)=>c.s[i]===v)&&c.s[d-1]>last)c.s[d-1]+=n});
+    if(n>0)for(let i=1;i<=n;i++)out.push({row:e.row,i,no:pre.concat(last+i).join('.')})}
+  return{cur,out}}
+function shRdel(s,at){return s.split(' ').map(t=>{const m=RR.exec(t);if(!m)return t;let r1=+m[3],r2=m[6]?+m[6]:r1;if(r1===at&&r2===at)return t;if(r1>at){r1--;r2--}else if(r2>=at)r2--;return m[1]+m[2]+r1+(m[4]?':'+m[4]+m[5]+r2:(r2!==r1?':'+m[1]+m[2]+r2:''))}).join(' ')}
+function delRow(T,at,SN){const re=new RegExp('<row r="'+at+'"[^>]*?(?:/>|>[\\s\\S]*?</row>)');if(!re.test(T))return T;T=T.replace(re,'');
+  T=T.replace(/<row r="(\d+)"/g,(m,r)=>+r>at?'<row r="'+(+r-1)+'"':m).replace(/<c r="([A-Z]+)(\d+)"/g,(m,c,r)=>+r>at?'<c r="'+c+(+r-1)+'"':m);
+  T=T.replace(/<mergeCells([^>]*)>([\s\S]*?)<\/mergeCells>/,(m,a,body)=>{const out=[];for(const x of body.matchAll(/<mergeCell ref="([^"]+)"\/>/g)){const q=RR.exec(x[1]);if(!q){out.push(x[1]);continue}if(+q[3]===at&&+q[6]===at)continue;out.push(shRdel(x[1],at))}
+    return out.length?'<mergeCells count="'+out.length+'">'+out.map(r=>'<mergeCell ref="'+r+'"/>').join('')+'</mergeCells>':''});
+  T=T.replace(/<(conditionalFormatting|dataValidation|hyperlink|dimension|autoFilter|ignoredError|f)\b([^>]*)>/g,(m,t,a)=>'<'+t+a.replace(/\b(sqref|ref)="([^"]*)"/g,(x,k,v)=>k+'="'+shRdel(v,at)+'"')+'>');
+  return T.replace(/<(f|formula|formula1|formula2)\b([^>]*)>([^<]*)<\/\1>/g,(m,t,a,c)=>'<'+t+a+'>'+shF(c,at,-1,SN,true)+'</'+t+'>')}
 
 async function genXlsm(JSZip,buf,o){const z=await JSZip.loadAsync(buf),log=[],rd=async p=>await z.file(p).async('string');
   const wb=await rd('xl/workbook.xml'),rel=await rd('xl/_rels/workbook.xml.rels');
@@ -293,13 +304,16 @@ async function genXlsm(JSZip,buf,o){const z=await JSZip.loadAsync(buf),log=[],rd
   const pT=path('Tache de maintenance'),pS=path('Suivi Modifications'),pE=path('Entete');
   let T=await rd(pT);const STY=z.file('xl/styles.xml')?await rd('xl/styles.xml'):'';const orig=await JSZip.loadAsync(buf),touched=new Set([pT]);
   const SN='Tache de maintenance',eds=o.edits.slice().sort((a,b)=>b.row-a.row),ins=[];
-  for(const op of eds){const L=op.lines&&op.lines.length?op.lines:[{text:op.text,runs:op.runs}],f0=L[0];let x=f0.runs&&f0.runs.length?xSetRich(T,'AJ'+op.row,f0.runs,STY):xSet(T,'AJ'+op.row,f0.text);if(x===null){log.push('Ligne '+op.row+' introuvable');continue}T=x;
-    const y=xSet(T,'AS'+op.row,null);if(y!==null)T=y;const n=L.length-1;
+  for(const op of eds){
+    if(op.delete){const T0=T;T=delRow(T,op.row,SN);if(T===T0){log.push('Ligne '+op.row+' introuvable (suppression)');continue}await shiftOthers(z,pT,SN,op.row,-1,touched);ins.push({row:op.row,n:-1});log.push('Ligne '+op.row+' : étape supprimée');continue}
+    if(op.append){const LA=op.lines,na=LA.length;T=shiftSheet(T,op.row,na,SN);T=cloneRows(T,op.row,LA,STY);await shiftOthers(z,pT,SN,op.row,na,touched);ins.push({row:op.row,n:na});log.push('Après la ligne '+op.row+' : '+na+' ligne(s) ajoutée(s) (un CC par ligne)');continue}
+    const L=op.lines&&op.lines.length?op.lines:[{text:op.text,runs:op.runs}],f0=L[0];let x=f0.runs&&f0.runs.length?xSetRich(T,'AJ'+op.row,f0.runs,STY):xSet(T,'AJ'+op.row,f0.text);if(x===null){log.push('Ligne '+op.row+' introuvable');continue}T=x;
+    if(!op.keepInduced){const y=xSet(T,'AS'+op.row,null);if(y!==null)T=y}const n=L.length-1;
     if(n>0){T=shiftSheet(T,op.row,n,SN);T=setHt(T,op.row,f0.text);T=cloneRows(T,op.row,L.slice(1),STY);await shiftOthers(z,pT,SN,op.row,n,touched);ins.push({row:op.row,n})}
     log.push('Ligne '+op.row+' : '+L.length+' ligne(s) Excel (un CC par ligne)'+(op.clearInduced?' ; tâche induite retirée':''))}
   if(ins.length){const fr=r0=>r0+ins.filter(e=>e.row<r0).reduce((a,e)=>a+e.n,0);
     if(o.ops){const P=planNums(o.ops,o.edits.filter(e=>ins.some(i=>i.row===e.row))),setNo=(row,no)=>{const m=new RegExp('<c r="AI'+row+'"[^>]*?(?:/>|>([\\s\\S]*?)</c>)').exec(T);if(!m||/<f[ >]/.test(m[0]))return false;const y=xSet(T,'AI'+row,no);if(y===null)return false;T=y;return true};
-      P.cur.forEach(c=>{if(c.s.join('.')!==c.no)setNo(fr(c.row),c.s.join('.'))});P.out.forEach(q=>setNo(fr(q.row)+q.i,q.no));log.push('Numérotation des étapes mise à jour (étapes suivantes décalées)')}
+      P.cur.forEach(c=>{if(!c.del&&c.s.join('.')!==c.no)setNo(fr(c.row),c.s.join('.'))});P.out.forEach(q=>setNo(fr(q.row)+q.i,q.no));log.push('Numérotation des étapes mise à jour (étapes suivantes décalées)')}
     if(z.file('xl/calcChain.xml')){z.remove('xl/calcChain.xml');touched.add('xl/calcChain.xml');let r2=await rd('xl/_rels/workbook.xml.rels');z.file('xl/_rels/workbook.xml.rels',r2.replace(/<Relationship\b[^>]*calcChain[^>]*\/>/,''));touched.add('xl/_rels/workbook.xml.rels');let ct=await rd('[Content_Types].xml');z.file('[Content_Types].xml',ct.replace(/<Override\b[^>]*calcChain[^>]*\/>/,''));touched.add('[Content_Types].xml')}
     let w=await rd('xl/workbook.xml');z.file('xl/workbook.xml',w.replace(/<calcPr\b([^>]*?)(\/?)>/,(m,a,sl)=>/fullCalcOnLoad/.test(a)?m:'<calcPr'+a+' fullCalcOnLoad="1"'+sl+'>'));touched.add('xl/workbook.xml');
     log.push('Références, fusions, listes et formules décalées ; recalcul complet à l’ouverture : vérifier durées et totaux dans Excel')}
@@ -446,7 +460,7 @@ function draw(){const cv=$('#cv');if(!cv)return;const st=S.st;if(!S.photo||!S.ph
   const ax=bx+bw/2,ay=py>by+bh?by+bh:by+bh/2,L=Math.hypot(px-ax,py-ay)||1,ux=(px-ax)/L,uy=(py-ay)/L;c.strokeStyle=c.fillStyle='#f00';c.lineWidth=3;c.beginPath();c.moveTo(ax,ay);c.lineTo(px-ux*10,py-uy*10);c.stroke();
   c.beginPath();c.moveTo(px,py);c.lineTo(px-ux*16-uy*7,py-uy*16+ux*7);c.lineTo(px-ux*16+uy*7,py-uy*16-ux*7);c.fill();c.fillStyle='#fff';c.strokeStyle='#000';c.fillRect(bx,by,bw,bh);c.strokeRect(bx,by,bw,bh);c.fillStyle='#000';c.font='bold 20px Arial';c.textAlign='center';c.textBaseline='middle';c.fillText(String(st.it[i].rep),bx+bw/2,by+bh/2)});
  $('#cvmsg').textContent=S.photo.key==='upload'?(S.marks.length<st.it.length?'Cliquez sur le disjoncteur '+st.it[S.marks.length].f.label+'.':'Repérage terminé.'):'Photo de la bibliothèque : '+D.photos[S.photo.key].desc+' — repérage automatique (clic pour corriger).'}
-async function makeFile(gl){const st=steps();S.st=st;if(!st.it.length)return gl.textContent='Aucun CC sélectionné.';await loadPhoto();
+async function makeFile(gl){if(window.EXIST&&EXIST.active()&&!S.exStd)return await EXIST.make(gl);const st=steps();S.st=st;if(!st.it.length)return gl.textContent='Aucun CC sélectionné.';await loadPhoto();
  const edits=[];const mkE=(o,verb,txt)=>({row:o.row,text:txt,runs:window.ftmRuns?ftmRuns(verb):null,lines:txt.split('\n').map((t,i)=>({text:t,runs:window.ftmRuns?ftmRuns(verb,i):null})),clearInduced:1});S.ops.forEach(o=>{if(/d[eé]consigner/i.test(o.tx))edits.push(mkE(o,'Enclencher',st.l2));else if(/consigner/i.test(o.tx))edits.push(mkE(o,'Déclencher',st.l1))});
  if(!edits.length)return gl.textContent='Aucune étape « Consigner / Déconsigner » trouvée : insérez les étapes manuellement (onglet « Corrections »).';
  let figure=null;const ph=S.photo;if(ph&&ph.img&&S.marks.length>=st.it.length){let bytes,w,h;
@@ -1240,4 +1254,211 @@ if(window.VERDICT&&!VERDICT.__c){const r0=VERDICT.render;VERDICT.__c=1;VERDICT.r
 })();
 
 </script>
+<script>
+/* ===== LECTURE DE L'EXISTANT : les CC déjà écrits dans la FTM sont lus, vérifiés sur les schémas, reformulés (Déclencher / Enclencher) ;
+   la consignation globale de la rame est supprimée et le fichier est adapté ===== */
+(function(){
+const X=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const $=s=>document.querySelector(s);
+const nz=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const TOKP=s=>{const o=[],re=/[A-Za-zÀ-ÿ0-9]+/g;let m;while((m=re.exec(s)))o.push({k:nz(m[0]).toUpperCase(),a:m.index,b:m.index+m[0].length});return o};
+const GEN=new Set('cc coupe circuit alimentation preparee permanente perm ligne du de la le les des et en pour par sur dans au aux module armoire disjoncteur disjoncteurs electrique electriques principal principale general generale commande puissance'.split(' '));
+const SY={wc:'toilette',toilettes:'toilette',universal:'universel',universelle:'universel'};
+const tk=s=>[...new Set(NORM(s||'').replace(/[()\-_/.,;:'’«»]/g,' ').split(/\s+/).filter(w=>w.length>1).map(w=>SY[w]||w))];
+const kind=t=>{try{return E.kind(t)}catch(e){return''}};
+const glf=k=>{const g=D.glossary[k];return g?g.fr:''};
+const boldCfg=()=>{let b={cc:true,rep:true};try{Object.assign(b,JSON.parse(localStorage.getItem('ftm_bold')||'{}'))}catch(e){}return b};
+/* ---------- 1. reconnaissance des CC cités ---------- */
+let IDX=null;
+function idx(){if(IDX)return IDX;IDX=[];for(const t in D.dev){if(kind(t)!=='CC')continue;const k=TOKP(D.dev[t][0]).map(x=>x.k);if(k.length>=2||(k.length&&k[0].length>=3))IDX.push({t,name:D.dev[t][0],k})}IDX.sort((a,b)=>b.k.length-a.k.length);return IDX}
+const STOPU=new Set('ET OU DU DE DES LES LE LA DANS SUR AU AUX EN POUR PAR'.split(' '));
+function findCCs(text){const tk0=TOKP(text),used=tk0.map(()=>false),hits=[],unk=[];
+  for(const c of idx()){const n=c.k.length;for(let i=0;i+n<=tk0.length;i++){let ok=true;for(let j=0;j<n;j++)if(used[i+j]||tk0[i+j].k!==c.k[j]){ok=false;break}
+    if(ok){for(let j=0;j<n;j++)used[i+j]=true;hits.push({t:c.t,name:c.name,pos:i,a:tk0[i].a,b:tk0[i+n-1].b,how:'désignation'})}}}
+  tk0.forEach((x,i)=>{if(!used[i]&&D.dev[x.k]&&kind(x.k)==='CC'){used[i]=true;hits.push({t:x.k,name:D.dev[x.k][0],pos:i,a:x.a,b:x.b,how:'repère'})}});
+  tk0.forEach((x,i)=>{if(!used[i]&&x.k==='CC'){let j=i+1;while(j<tk0.length&&j<i+4&&!used[j]&&!STOPU.has(tk0[j].k)&&!/^(REP|FIG)\d*$/.test(tk0[j].k))j++;
+    let b=tk0[j-1].b;if(text[b]===')')b++;const raw=text.slice(x.a,b).trim();for(let q=i;q<j;q++)used[q]=true;unk.push({raw,a:x.a,b,pos:i})}});
+  hits.sort((a,b)=>a.a-b.a);return{hits,unk}}
+/* ---------- 2. lecture des étapes ---------- */
+const V_CUT=/^(couper|coupez|ouvrir|ouvrez|declencher|declenchez|desactiver|isoler|deconnecter|mettre hors tension|mise hors tension|desenclencher|abaisser|basculer)\b/;
+const V_RES=/^(enclencher|enclenchez|fermer|refermer|rearmer|reenclencher|remettre sous tension|remise sous tension|retablir|reactiver|activer|mettre sous tension|armer|relever)\b/;
+const REPRE=/Rep\.?\s*(\d+)\s*\(\s*Fig\.?\s*(\d+)\s*\)/gi;
+function scan(){const out=[];
+  for(const o of (S.ops||[])){if(/^\d+$/.test(o.no))continue;const tx=o.tx,n=NORM(tx).trim();
+    const r={row:o.row,no:o.no,tx,label:o.label,ind:o.ind,kind:'other',ccs:[],unk:[],sec:+String(o.no).split('.')[0]};
+    if(/^d[eé]consign/i.test(tx))r.kind='deconsign';else if(/^consign/i.test(tx))r.kind='consign';
+    else{const f=findCCs(tx);r.ccs=f.hits;r.unk=f.unk;const has=f.hits.length||f.unk.length||/disjoncteur|coupe[- ]circuit/i.test(tx);
+      if(has){if(V_CUT.test(n))r.kind='cut';else if(V_RES.test(n))r.kind='restore';else if(f.hits.length)r.kind='mention'}}
+    if(r.kind==='cut'||r.kind==='restore'){r.reps=[...tx.matchAll(REPRE)].map(m=>({a:m.index,b:m.index+m[0].length,rep:+m[1],fig:+m[2]}));
+      const last=r.reps[r.reps.length-1];
+      if(last)r.tail=tx.slice(last.b).trim();
+      else{const e=Math.max(0,...r.ccs.map(c=>c.b),...r.unk.map(u=>u.b));let t=tx.slice(e).replace(/^[\s)\]]+/,'').trim();r.tail=/^(de|du|des|dans|sur|au|aux|à|en)\b/i.test(t)?t:''}
+      const items=[...r.ccs.map(c=>({t:c.t,name:c.name,a:c.a,b:c.b,how:c.how})),...r.unk.map(u=>({t:null,name:u.raw,raw:u.raw,a:u.a,b:u.b,how:'non reconnu'}))].sort((a,b)=>a.a-b.a);
+      items.forEach(it=>{const nx=r.reps.find(p=>p.a>=it.b)||r.reps[r.reps.length-1]||null;it.rep=nx?nx.rep:null;it.fig=nx?nx.fig:null});r.items=items}
+    out.push(r)}
+  return out}
+/* ---------- 3. composant visé et unité ---------- */
+const coreText=sc=>{const iso=new Set(sc.filter(r=>['cut','restore','consign','deconsign'].includes(r.kind)).map(r=>r.row));
+  return(S.g('Entete','A7')+' '+S.g('Récapitulatif','J5')+' '+sc.filter(r=>!iso.has(r.row)).map(r=>r.tx).join(' ')).trim()};
+const distinct=t=>tk(D.dev[t][0]+' '+D.dev[t][1]).filter(w=>!GEN.has(w)&&!/^\d+$/.test(w));
+function unitTokens(ws){const sets=ws.filter(t=>D.dev[t]).map(t=>new Set(distinct(t)));if(!sets.length)return[];
+  let i=[...sets[0]].filter(w=>sets.every(s=>s.has(w)));if(!i.length)i=[...new Set(sets.flatMap(s=>[...s]))];return i}
+function unitModule(ut){if(!ut.length)return[];const res=[];
+  for(const t in D.dev){if(kind(t)==='CC')continue;const d=D.dev[t],nt=tk(d[0]),dt=tk(d[1]);let sc=0,mt=0;
+    ut.forEach(w=>{if(nt.includes(w)){sc+=3;mt++}else if(dt.includes(w)){sc+=1;mt++}});
+    if(mt<Math.min(2,ut.length))continue;if(nt.length===1&&ut.includes(nt[0]))sc+=4;res.push({t,sc,name:d[0],desc:d[1],loc:d[2],ref:d[3]})}
+  return res.sort((a,b)=>b.sc-a.sc).slice(0,4)}
+function familyCC(ut){if(!ut.length)return[];return Object.keys(D.dev).filter(t=>kind(t)==='CC'&&ut.every(w=>tk(D.dev[t][0]+' '+D.dev[t][1]).includes(w)))}
+function otherUnit(t,ut,mod){const tt=distinct(t);if(tt.some(w=>ut.includes(w)))return null;
+  for(const w of tt){const m=Object.keys(D.dev).find(x=>x!==mod&&kind(x)!=='CC'&&(()=>{const n=tk(D.dev[x][0]);return n.length===1&&n[0]===w})());if(m)return{tok:w,dev:m,name:D.dev[m][0],desc:D.dev[m][1]}}return null}
+let NETCH=null;function netch(){if(NETCH)return NETCH;NETCH=new Set();(D.pages||[]).forEach(p=>{if(p&&/network|communication|r[ée]seau|tcn|tcms/i.test((p[0]||'')+' '+(p[2]||''))){const m=/^(\d)\.(\d)/.exec(p[0]);if(m)NETCH.add(m[1]+m[2])}});return NETCH}
+const isNet=r=>{const w=(r.wire||'').split(', ').filter(Boolean);return w.length&&w.every(x=>{const m=/^(\d{2})_\d+/.exec(x);return m&&netch().has(m[1])})};
+/* ---------- 4. analyse complète ---------- */
+function analyse(){
+  const sc=scan(),cuts=sc.filter(r=>r.kind==='cut'),rest=sc.filter(r=>r.kind==='restore'),cons=sc.filter(r=>r.kind==='consign'),dec=sc.filter(r=>r.kind==='deconsign');
+  const writtenItems=cuts.flatMap(r=>r.items||[]);const W=[...new Set(writtenItems.filter(i=>i.t).map(i=>i.t))];
+  const st={sc,cuts,rest,cons,dec,W,unk:writtenItems.filter(i=>!i.t),enabled:true,notes:[],warn:[]};
+  st.usable=!!(cuts.length&&(W.length||st.unk.length));
+  if(!st.usable)return st;
+  const core=coreText(sc),ut=unitTokens(W),mods=unitModule(ut),mod=mods[0]&&mods[0].sc>=5?mods[0]:null;
+  let explicit=null;try{const A=FTMCore.analyze(core,{});const c=(A.composants||[]).map(c=>String(c.tag).replace(/^-/,'')).filter(t=>D.dev[t]&&kind(t)!=='CC');if(c.length&&A.confiance==='élevée')explicit=c[0];st.coreA=A}catch(e){}
+  const comps=[...new Set([explicit,mod&&mod.t].filter(Boolean))];
+  Object.assign(st,{core,ut,mods,mod,explicit,comps});
+  /* preuves par composant */
+  const proofs=comps.map(c=>({c,P:PROOF.run({comp:c,comps:[{tag:c}]},new Set(W))}));
+  const fam=familyCC(ut),famMiss=fam.filter(t=>!W.includes(t)),real=new Set(),fp=new Map(),nets=[],srcs=[];let okRows=0,allRows=0;
+  proofs.forEach(({c,P})=>P.rows.forEach(r=>{allRows++;
+    if(r.st==='ok'||r.st==='retour 0 V'){okRows++;return}
+    if(r.st==='partiel'){let rl=0;r.miss.forEach(t=>{const o=otherUnit(t,ut,mod&&mod.t);if(o)fp.set(t,{o,wire:r.wire,comp:c});else{real.add(t);rl++}});if(!rl)okRows++;return}
+    if(r.st==='source'){if(isNet(r))nets.push({c,r});else srcs.push({c,r});return}}));
+  /* preuve par CC écrit */
+  const per=W.map(t=>{const i=ISO.ccInfo(t),traced=proofs.some(({P})=>P.rows.some(r=>r.feed.includes(t))),inFam=fam.includes(t),sameFolio=!!(mod&&mod.ref&&i.f&&mod.ref.split('.')[0]===i.f.split('.')[0]);
+    return{t,i,traced,inFam,sameFolio,level:traced?'prouvé par le tracé':inFam&&sameFolio?'désigné pour l’unité, même folio':inFam?'désigné pour l’unité':'non relié au composant',cars:ISO.carsTxt(t)}});
+  const suspect=per.filter(p=>!p.traced&&!p.inFam);
+  const realMiss=[...real],extras=[...new Set([...realMiss,...famMiss])];
+  let score=0;if(comps.length){score+=(real.size===0&&allRows?.35:0);score+=(fam.length&&!famMiss.length?.3:fam.length?0:.1);
+    score+=per.length&&per.every(p=>p.traced)?.2:per.length&&per.every(p=>p.traced||p.inFam)?.12:0;score+=per.length&&per.every(p=>p.sameFolio||p.traced)?.1:0;
+    if(srcs.length)score-=.25;if(suspect.length)score-=.3}
+  const conf=!comps.length?'faible':score>=.8?'élevée':score>=.5?'moyenne':'faible';
+  const sufficient=comps.length?(!realMiss.length&&!famMiss.length&&!srcs.length&&!suspect.length):null;
+  Object.assign(st,{proofs,fam,famMiss,fp,nets,srcs,per,suspect,realMiss,extras,score,conf,sufficient});
+  st.final=[...W,...extras];
+  return st}
+/* ---------- 5. plan de modification du fichier ---------- */
+function plan(st){
+  const B=boldCfg(),sel=S.dosSel&&S.dosSel.size?S.dosSel:new Set(st.final),res={edits:[],changes:[],checks:[],warn:[],extras:[],lines:{cut:[],res:[]}};
+  const mkRuns=(verb,label,rep,fig,tail)=>{const R=[];const p=(t,b)=>{if(!t)return;const l=R[R.length-1];if(l&&l.b===b)l.t+=t;else R.push({t,b})};
+    p(verb,true);p(' le disjoncteur ',false);p(label,!!B.cc);if(rep){p(' ',false);p('Rep'+rep+'(Fig'+fig+')',!!B.rep)}p(tail?' '+tail:'.',false);
+    let text=R.map(r=>r.t).join('');if(!/[.;:]$/.test(text)){text+='.';p('.',false)}return{text,runs:R}};
+  const lineOf=(verb,it,tail)=>mkRuns(verb,it.t&&D.dev[it.t]?D.dev[it.t][0]:(it.raw||it.name),it.rep,it.fig,tail);
+  const cutLines=[];let lastCutRow=null;
+  st.cuts.forEach(r=>{const items=(r.items||[]).filter(it=>!it.t||sel.has(it.t));if(!items.length)return;
+    const L=items.map(it=>lineOf('Déclencher',it,r.tail));cutLines.push({r,items,L});lastCutRow=r});
+  const writtenSel=new Set(cutLines.flatMap(c=>c.items.map(i=>i.t)).filter(Boolean));
+  const extraTags=[...sel].filter(t=>!writtenSel.has(t)&&!st.W.includes(t));res.extras=extraTags;
+  /* CC ajoutés (absents de la FTM) : phrase standard de l'outil, avec leur propre repère */
+  let exCut=[],exRes=[];
+  if(extraTags.length){const keep={p:S.prim,ph:S.photo,mk:S.marks};try{S.prim=extraTags.map(t=>{const i=ISO.ccInfo(t);return{label:i.n,t,i:{name:i.n,desc:i.d,loc:i.l,ref:i.f,page:i.p},d:0}});
+      const s2=steps();const B2=window.ftmRuns;s2.it.forEach((x,i)=>{exCut.push({text:s2.l1.split('\n')[i],runs:B2?B2('Déclencher',i):null});exRes.push({text:s2.l2.split('\n')[i],runs:B2?B2('Enclencher',i):null})});res.exStep=s2}finally{S.prim=keep.p;S.photo=keep.ph;S.marks=keep.mk}}
+  if(!cutLines.length){res.warn.push('Aucun CC conservé : cochez au moins un CC.');return res}
+  if(exCut.length){cutLines[cutLines.length-1].L.push(...exCut)}
+  const del=new Map(),conv=[];
+  const secSteps=n=>S.ops.filter(o=>!/^\d+$/.test(o.no)&&+String(o.no).split('.')[0]===n);
+  const consRows=new Set(st.cons.map(r=>r.row)),c0=st.cons[0];
+  const reloc=!!(c0&&secSteps(c0.sec).every(o=>consRows.has(o.row))&&cutLines.every(c=>c.r.sec!==c0.sec));
+  const decRows=new Set(st.dec.map(r=>r.row)),d0=st.dec[0];
+  const relocRes=!!(d0&&st.rest.length&&secSteps(d0.sec).every(o=>decRows.has(o.row))&&st.rest.every(r=>r.sec!==d0.sec));
+  const movedFrom=new Set();
+  if(reloc){const all=cutLines.flatMap(c=>c.L);res.edits.push({row:c0.row,lines:all});res.changes.push({k:'rewrite',row:c0.row,no:c0.no,before:c0.tx,after:all.map(l=>l.text),note:'consignation remplacée par la coupure ciblée, placée en section '+c0.sec+' (mise en sécurité)'});res.lines.cut.push(...all.map(l=>l.text));cutLines.forEach(c=>movedFrom.add(c.r.row))}
+  else cutLines.forEach(c=>{res.edits.push({row:c.r.row,lines:c.L,keepInduced:true});res.changes.push({k:'rewrite',row:c.r.row,no:c.r.no,before:c.r.tx,after:c.L.map(l=>l.text)});res.lines.cut.push(...c.L.map(l=>l.text))});
+  /* remise sous tension : mêmes CC, mêmes repères, verbe Enclencher */
+  const mirror=[];cutLines.forEach(c=>c.items.forEach(it=>mirror.push(lineOf('Enclencher',it,c.r.tail))));mirror.push(...exRes);
+  const host=(relocRes?d0:(st.rest[0]||st.dec[0]))||null;
+  if(host){res.edits.push({row:host.row,lines:mirror,keepInduced:host.kind==='restore'});res.changes.push({k:'rewrite',row:host.row,no:host.no,before:host.tx,after:mirror.map(l=>l.text),note:host.kind==='deconsign'?'« Déconsigner » remplacée par la remise sous tension des CC':'remise sous tension reformulée (un CC par ligne)'});}
+  else{const last=S.ops.filter(o=>!/^\d+$/.test(o.no)&&+String(o.no).split('.')[0]===4).pop()||S.ops[S.ops.length-1];res.edits.push({row:last.row,append:true,lines:mirror});res.changes.push({k:'append',row:last.row,no:last.no,before:'(aucune remise sous tension dans la FTM)',after:mirror.map(l=>l.text),note:'ajoutée après la dernière étape de la section 4'})}
+  res.lines.res.push(...mirror.map(l=>l.text));
+  /* suppressions : consignation de la rame, déconsignation et anciennes remises sous tension en double */
+  const gone=[...st.cons.filter(r=>!(reloc&&r===c0)),...st.dec.filter(r=>r!==host),...st.rest.filter(r=>r!==host),...(reloc?cutLines.map(c=>c.r):[])];
+  const rewritten=new Set(res.edits.filter(e=>!e.delete).map(e=>e.row));
+  /* une section ne doit pas devenir vide : « Non applicable. » */
+  const secOps=n=>S.ops.filter(o=>!/^\d+$/.test(o.no)&&+String(o.no).split('.')[0]===n);
+  const goneRows=new Set(gone.map(g=>g.row)),na=new Set();
+  [1,2,3,4].forEach(n=>{const all=secOps(n);if(!all.length)return;const left=all.filter(o=>!goneRows.has(o.row));if(!left.length){const first=gone.find(g=>g.sec===n);if(first){na.add(first.row)}}});
+  gone.forEach(g=>{if(na.has(g.row)){res.edits.push({row:g.row,lines:[{text:'Non applicable.',runs:[{t:'Non applicable.',b:false}]}]});res.changes.push({k:'na',row:g.row,no:g.no,before:g.tx,after:['Non applicable.'],note:'section 1 « mise en sécurité » sans autre étape'})}
+    else{res.edits.push({row:g.row,delete:true});res.changes.push({k:'delete',row:g.row,no:g.no,before:g.tx,after:[],note:g.kind==='consign'?'consignation globale de la rame supprimée (remplacée par les CC ciblés)':g.kind==='deconsign'?'déconsignation supprimée':g.kind==='cut'?'étape déplacée en mise en sécurité (voir ci-dessus)':'doublon supprimé'})}});
+  res.changes.sort((a,b)=>a.row-b.row);
+  const n1=res.lines.cut.length,n2=res.lines.res.length,ck=(ok,m)=>res.checks.push({ok,m});
+  ck(n1===n2,'Autant de « Déclencher » ('+n1+') que d’« Enclencher » ('+n2+') : remise sous tension complète.');
+  ck([...res.lines.cut,...res.lines.res].every(x=>/^(Déclencher|Enclencher) /.test(x)),'Seuls les verbes « Déclencher » et « Enclencher » sont utilisés.');
+  ck([...res.lines.cut,...res.lines.res].every(x=>(x.match(/disjoncteur /g)||[]).length===1),'Un seul CC par ligne Excel.');
+  ck([...res.lines.cut,...res.lines.res].every(x=>/\.$/.test(x)),'Chaque phrase se termine par un point.');
+  ck([...res.lines.cut,...res.lines.res].every(x=>/Rep\d+\(Fig\d+\)/.test(x)),'Chaque disjoncteur garde son repère RepN(FigN) déjà présent dans la FTM.');
+  ck(!S.ops.some(o=>!goneRows.has(o.row)&&!rewritten.has(o.row)&&/consigner/i.test(o.tx)),'Plus aucune consignation / déconsignation globale de la rame.');
+  const vs=new Set((S.verbs||[]).map(v=>NORM(v)));if(vs.size)ck(vs.has('declencher')&&vs.has('enclencher'),'Les deux verbes figurent dans la « Liste des verbes d’action » de la FTM.');
+  const ex=sel.size&&[...sel].every(t=>cutLines.some(c=>c.items.some(i=>i.t===t))||extraTags.includes(t));
+  res.revDesc='Mise en sécurité : consignation de la rame supprimée ; coupure par les disjoncteurs '+[...writtenSel,...extraTags].map(t=>ISO.ccInfo(t).n).join(', ')+' reformulée avec les verbes Déclencher / Enclencher (un CC par ligne).';
+  return res}
+/* ---------- 6. génération ---------- */
+async function make(gl){const st=STATE;if(!st||!st.usable){gl.textContent='Aucune lecture de l’existant exploitable.';return}
+  const P=plan(st);if(!P.edits.length){gl.textContent=(P.warn[0]||'Rien à modifier.');return}
+  let figure=null;
+  if(P.extras.length&&P.exStep){const keep={p:S.prim,ph:S.photo,mk:S.marks};try{S.prim=P.extras.map(t=>{const i=ISO.ccInfo(t);return{label:i.n,t,i:{name:i.n,desc:i.d,loc:i.l,ref:i.f,page:i.p},d:0}});
+      const f=findPhoto(S.prim[0].label);if(f){S.photo={key:f.k,img:null,auto:true};S.marks=[{x:f.x,y:f.y}];for(const q of S.prim.slice(1)){const m=window.findIn&&0;break}}
+      await loadPhoto();const ph=S.photo,s2=P.exStep;
+      if(ph&&ph.img&&S.marks.length>=s2.it.length){const bytes=Uint8Array.from(atob(D.photos[ph.key].jpg),c=>c.charCodeAt(0)),w=D.photos[ph.key].w,h=D.photos[ph.key].h,cx=3058900;
+        figure={bytes,cx,cy:Math.min(3000000,Math.round(cx*h/w)),no:s2.fig,marks:s2.it.map((x,i)=>({x:S.marks[i].x,y:S.marks[i].y,rep:x.rep}))}}}finally{S.prim=keep.p;S.photo=keep.ph;S.marks=keep.mk}}
+  const rev=nextRev(S.lastRev),nm=$('#wr').value;
+  const r=await genXlsm(JSZip,S.buf,{edits:P.edits,figure,ops:S.ops.map(p=>({row:p.row,no:p.no})),rev:{idx:rev,date:new Date(),name:nm,signName:nm,desc:P.revDesc,pages:'Tâche de maintenance'}});
+  r.log.push('Tâche induite de la consignation retirée avec l’étape : vérifier le temps d’intervention (Récapitulatif) selon la LCC.');
+  if(P.extras.length&&!figure)r.log.push('CC ajoutés sans figure automatique : repère à placer sur la figure à la main.');
+  const fn0=S.fname.replace(/_\d{3}(-\d{2}|[A-Z])(\.xlsm)$/i,'_'+rev+'$2'),fn=fn0===S.fname?S.fname.replace(/(\.xls[mx])$/i,'_'+rev+'$1'):fn0;
+  gl.textContent=r.log.join('\n')+'\nFichier : '+fn;S.out={fn:fn,data:r.bytes};
+  const b=document.createElement('button');b.textContent='Télécharger la FTM ('+fn+')';b.style.margin='8px 0 0';gl.appendChild(document.createElement('br'));gl.appendChild(b);
+  b.onclick=async()=>{try{const dl=window.claude&&await claude.use('downloads');if(!dl)throw 0;await dl.save({filename:S.out.fn,data:S.out.data})}catch(e){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([S.out.data],{type:'application/vnd.ms-excel.sheet.macroEnabled.12'}));a.download=S.out.fn;a.textContent=' Lien de secours';gl.appendChild(a)}}}
+/* ---------- 7. affichage ---------- */
+let STATE=null,KEY='';
+const pc=x=>Math.round(x*100)+' %';
+function thinkHtml(st){const L=[];
+  L.push('<b>Lecture</b> — '+st.sc.length+' étapes lues ; isolation déjà écrite : '+st.cuts.map(r=>'§'+r.no).join(', ')+(st.cons.length?' · consignation globale : '+st.cons.map(r=>'§'+r.no).join(', '):'')+(st.dec.length?' · déconsignation : '+st.dec.map(r=>'§'+r.no).join(', '):'')+(st.rest.length?' · remise sous tension : '+st.rest.map(r=>'§'+r.no).join(', '):'')+'.');
+  const corr=[];st.cuts.forEach(r=>(r.items||[]).forEach(it=>{if(!it.t)return;const o=r.tx.slice(it.a,it.b+(r.tx[it.b]===')'?1:0)).trim();if(NL(o)!==NL(D.dev[it.t][0]))corr.push('« '+X(o)+' » → '+X(D.dev[it.t][0]))}));
+  L.push('<b>Reconnaissance</b> — '+st.W.length+' CC retrouvé(s) dans la bibliothèque : '+st.W.map(t=>X(ISO.ccInfo(t).n)+' <span class="mut">('+X(t)+')</span>').join(', ')+(corr.length?' ; désignation(s) corrigée(s) d’après la bibliothèque : '+corr.join(', '):'')+(st.unk.length?' ; <span class="err">non reconnu(s) : '+st.unk.map(u=>X(u.raw)).join(', ')+'</span>':'')+'.');
+  L.push('<b>Composant visé</b> — « '+X(S.g('Récapitulatif','J5')||S.g('Entete','A7'))+' » : '+(st.explicit?'repère '+X(st.explicit)+' '+X(D.dev[st.explicit][0])+' trouvé dans les schémas.':'absent des schémas électriques (composant non repéré par son nom).')+(st.mod?' Rattaché à l’unité <b>'+X(st.mod.t)+' '+X(st.mod.name)+'</b> — '+X(st.mod.desc)+' (folio '+X(st.mod.ref)+') : c’est l’unité que les CC écrits alimentent (mots communs : '+X(st.ut.join(', '))+').':' Aucune unité identifiable à partir des CC écrits.'));
+  if(st.comps.length){const ok=st.proofs.map(({c,P})=>X(c)+' : '+P.rows.length+' borne(s)/voie(s) examinée(s)').join(' ; ');L.push('<b>Voies d’alimentation</b> — '+ok+'. '+(st.per.filter(p=>p.traced).length?'Tracé : '+st.per.filter(p=>p.traced).map(p=>X(p.i.n)).join(', ')+' alimente(nt) l’unité.':'Aucun CC écrit n’est tracé jusqu’à l’unité.')+(st.fp.size?' <b>Fausses alertes écartées</b> : '+[...st.fp].map(([t,v])=>X(ISO.ccInfo(t).n)+' ('+X(t)+') apparaît sur le fil '+X(v.wire.split(',')[0])+' mais est dédié à l’unité « '+X(v.o.name)+' » ('+X(v.o.desc.slice(0,40))+') : même numéro de fil, autre appareil').join(' ; ')+'.':''));
+    if(st.nets.length)L.push('<b>Voies réseau</b> — '+st.nets.length+' borne(s) reliée(s) à des fils de communication (chapitre réseau) : pas une alimentation de puissance, non coupée par un CC (normal).')}
+  L.push('<b>Cohérence des désignations</b> — CC dédiés à l’unité « '+X(st.ut.join(' / '))+' » dans la bibliothèque : '+(st.fam.length?st.fam.map(t=>X(ISO.ccInfo(t).n)).join(', ')+(st.famMiss.length?' — <span class="err">manquent dans la FTM : '+st.famMiss.map(t=>X(ISO.ccInfo(t).n)).join(', ')+'</span>':' — <span class="ok">tous présents dans la FTM</span>')+'.':'aucun.'));
+  L.push('<b>Décision</b> — '+(st.sufficient===null?'unité non identifiable : les CC écrits sont repris tels quels (désignations vérifiées dans la bibliothèque), non démontrés par les schémas.':st.sufficient?'<span class="ok">les CC déjà écrits suffisent à couper toute l’alimentation de l’unité ; aucun autre CC nécessaire.</span>':'<span class="err">les CC écrits ne suffisent pas : '+(st.extras.length?'ajouter '+st.extras.map(t=>X(ISO.ccInfo(t).n)).join(', '):'vérifier les points signalés')+'.</span>')+' Fiabilité : <b>'+st.conf+'</b> ('+pc(Math.max(0,Math.min(1,st.score)))+').');
+  return '<ol style="margin:4px 0 0 18px;padding:0">'+L.map(x=>'<li style="margin:5px 0">'+x+'</li>').join('')+'</ol>'}
+function cardHtml(st){
+  if(!st.sc||!st.sc.length)return'';
+  if(!st.usable)return st.cuts&&st.cuts.length?'<div class="card" style="border:2px solid var(--warn)"><h2>Lecture de l’existant</h2><div class="warn">Une étape de coupure existe (§'+st.cuts.map(r=>r.no).join(', ')+') mais aucun CC n’a pu y être reconnu dans la bibliothèque : texte laissé tel quel.</div></div>':'';
+  const P=plan(st);STATE.plan=P;
+  let h='<div class="card" style="border:2px solid '+(st.sufficient===false?'var(--err)':'var(--ok)')+'"><h2>Lecture de l’existant — les CC déjà écrits dans la FTM</h2>';
+  h+='<label style="display:flex;gap:8px;align-items:center;margin:0 0 8px;color:var(--tx)"><input type="checkbox" id="exon" style="width:auto"'+(st.enabled?' checked':'')+'> Utiliser les CC déjà écrits, reformuler avec Déclencher / Enclencher et supprimer la consignation de la rame (recommandé)</label>';
+  h+='<h3>Réflexion de l’outil</h3>'+thinkHtml(st);
+  h+='<h3>CC écrits : vérification un par un</h3><div class="tw"><table><tr><th>CC</th><th>Armoire / folio</th><th>Caisse</th><th>Preuve</th><th>Repère écrit</th></tr>'+st.per.map(p=>{const it=st.cuts.flatMap(r=>r.items).find(i=>i.t===p.t);return'<tr><td><b>'+X(p.i.n)+'</b><br><span class="mut">'+X(p.t)+' · '+X(p.i.d)+'</span>'+(it&&NORM(it.name)!==NORM(p.i.n)&&TOKP(S.ops.find(o=>o.row===st.cuts[0].row).tx).length?'':'')+'</td><td>'+X(p.i.l)+(glf(p.i.l)?' <span class="mut">'+X(glf(p.i.l))+'</span>':'')+'<br>'+X(p.i.f)+' <span class="mut">p.'+p.i.p+'</span></td><td>'+X(p.cars||'—')+'</td><td class="'+(p.traced?'ok':p.inFam?'':'err')+'">'+X(p.level)+'</td><td>'+(it&&it.rep?'Rep'+it.rep+'(Fig'+it.fig+')':'—')+'<br><label class="mut" style="margin:0"><input type="checkbox" class="exsel" data-t="'+X(p.t)+'" style="width:auto"'+((S.dosSel&&S.dosSel.has(p.t))?' checked':'')+'> conserver</label></td></tr>'}).join('')+'</table></div>';
+  if(st.extras.length)h+='<div class="note"><b>CC supplémentaires trouvés</b> (absents de la FTM) : '+st.extras.map(t=>'<label style="margin:0 8px 0 0"><input type="checkbox" class="exsel" data-t="'+X(t)+'" style="width:auto"'+((S.dosSel&&S.dosSel.has(t))?' checked':'')+'> '+X(ISO.ccInfo(t).n)+' <span class="mut">('+X(t)+' · '+X(ISO.ccInfo(t).l)+' · '+X(ISO.ccInfo(t).f)+')</span></label>').join('')+'</div>';
+  if(st.srcs.length)h+='<div class="note err">Source directe sans CC sur '+st.srcs.length+' voie(s) : '+st.srcs.slice(0,3).map(s=>X(s.r.term)+' / fil '+X(s.r.wire)).join(' ; ')+' — à vérifier sur le folio.</div>';
+  if(P.warn.length)h+='<div class="warn">'+P.warn.map(X).join('<br>')+'</div>';
+  h+='<h3>Modifications du fichier</h3><div class="tw"><table><tr><th>Ligne</th><th>Avant</th><th>Après</th></tr>'+P.changes.map(c=>'<tr><td>§'+X(c.no)+'<br><span class="mut">l.'+c.row+'</span></td><td>'+X(c.before)+'</td><td>'+(c.after.length?c.after.map(a=>X(a).replace(/^(Déclencher|Enclencher)/,'<b>$1</b>')).join('<br>'):'<span class="err">étape supprimée</span>')+(c.note?'<br><span class="mut">'+X(c.note)+'</span>':'')+'</td></tr>').join('')+'</table></div>';
+  h+='<div style="margin-top:8px">'+P.checks.map(c=>'<div class="'+(c.ok?'ok':'err')+'">'+(c.ok?'✔ ':'✘ ')+X(c.m)+'</div>').join('')+'</div>';
+  h+='<div class="row" style="margin-top:10px"><div style="flex:0 0 auto"><button id="exmk">Créer la FTM corrigée (CC déjà écrits)</button></div></div><div id="exgl" class="mut" style="margin-top:8px;white-space:pre-wrap"></div>';
+  return h+'</div>'}
+function bind(p){const on=$('#exon');if(on)on.onchange=()=>{STATE.enabled=on.checked;dosTab(p)};
+  p.querySelectorAll('.exsel').forEach(cb=>cb.onchange=()=>{cb.checked?S.dosSel.add(cb.dataset.t):S.dosSel.delete(cb.dataset.t);dosApply();dosTab(p)});
+  const mk=$('#exmk');if(mk)mk.onclick=async()=>{mk.disabled=true;try{await makeFile($('#exgl'))}finally{mk.disabled=false}}}
+if(typeof dosTab==='function'){const _d=dosTab;window.dosTab=dosTab=function(p){
+  let r=_d(p);
+  try{const k=(S.fname||'')+'|'+(S.title||'').length+'|'+(S.ops||[]).length;if(k!==KEY||!STATE){KEY=k;STATE=analyse();S.exSync=null}
+    const st=STATE;
+    if(st.usable&&st.enabled&&S.exSync!==S.dosFor){S.exSync=S.dosFor;S.dosBase=[...st.final];S.dosSel=new Set(st.final);dosApply();r=_d(p)}
+    const html=cardHtml(st);const old=$('#exst');if(old)old.remove();
+    if(html){const d=document.createElement('div');d.id='exst';d.innerHTML=html;p.insertBefore(d,p.firstChild);bind(p)}
+    if(st.usable&&st.enabled){const b=$('#dmk');if(b){const c=b.closest('.card');if(c){c.innerHTML='<h2>7 · FTM à créer</h2><div class="mut">Mode « CC déjà écrits » actif : voir la carte « Lecture de l’existant » en haut (modifications, contrôles et bouton de création).</div>'}}}
+  }catch(e){const w=document.createElement('div');w.className='warn';w.textContent='Lecture de l’existant indisponible : '+(e&&e.message||e);p.insertBefore(w,p.firstChild)}
+  return r}}
+if(window.VERDICT&&!VERDICT.__e){const r0=VERDICT.render;VERDICT.__e=1;VERDICT.render=function(p,m){if(STATE&&STATE.usable&&STATE.enabled){const b=document.getElementById('vrd');if(b)b.innerHTML='<h2>5 bis · Verdict</h2><div class="note">Mode « CC déjà écrits » : la décision et sa fiabilité sont établies par la carte « Lecture de l’existant » (vérification des CC que vous avez écrits, voie par voie).</div>';return}r0(p,m)}}
+window.EXIST={active:()=>!!(STATE&&STATE.usable&&STATE.enabled),make,get state(){return STATE},scan,findCCs};
+})();
+</script>
+
 </body></html>
