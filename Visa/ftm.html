@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr"><head><meta charset="utf-8"><title>FTM Analyst — analyse, CC, conformité et mémoire</title>
+<html lang="fr"><head><meta charset="utf-8"><title>FTM Analyst — analyse, CC, fiabilité et mémoire</title>
 <meta name="claude:search" content="Outil d’analyse de fiches de tâche de maintenance (FTM) ferroviaires TGV : contrôle des règles de rédaction, comparaison avec la LCC, identification du système, du composant et du disjoncteur CC à déclencher en suivant les lignes des schémas HSD. Ressemble à un vérificateur de documentation de maintenance.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
@@ -231,8 +231,8 @@ Engine._conclude=function(E,txt){const D=E.D,T=NORM(expandQ(txt)).replace(/\s+/g
   for(const tag of cands){const tr=E.trace(tag);const terms=cl&&cl[0]==='diode'&&tr.some(x=>x.term==='A')?tr.filter(x=>x.term==='A'):tr;
     for(const x of terms)for(const f of x.found)if(f.k==='CC'&&f.dir==='feed'&&f.d===0){const m=M.get(f.t)||{tag:f.t,label:f.label,i:f.i,feeds:new Set(),sc:0,why:[]};m.feeds.add(tag);M.set(f.t,m)}}
   const hits=KB.filter(b=>b.k.every(k=>T.includes(k)));
-  for(const b of hits){let m=[...M.values()].find(x=>x.label===b.cc);if(!m){const t=Object.keys(D.dev).find(t=>D.dev[t][0]===b.cc&&/^\d{2}Q/.test(t));if(t)M.set(t,m={tag:t,label:b.cc,i:E.info(t),feeds:new Set(),sc:0,why:[]})}
-    if(m){m.sc+=100;m.why.push('Cas validé : '+b.src)}}
+  for(const b of hits){let m=[...M.values()].find(x=>x.label===b.cc);
+    if(m){m.sc+=.05;m.why.push('Comparaison : un cas antérieur désigne aussi ce CC ('+b.src+') — information seulement')}}
   const n=Math.max(1,cands.length);
   for(const m of M.values()){m.sc+=Math.round(40*m.feeds.size/n);m.why.push(m.feeds.size+' composant(s) candidat(s) sur '+n+' alimenté(s) directement par ce CC');
     if(cab.includes(m.i.loc)){m.sc+=15;m.why.push('Même armoire que la FTM ('+m.i.loc+')')}}
@@ -256,14 +256,53 @@ function xSetRich(xml,ref,runs,styles){const re=new RegExp('<c r="'+ref+'"([^>]*
   const c='<c r="'+ref+'"'+st+' t="inlineStr"><is>'+runs.map(r=>'<r>'+(rp[r.b?'b':'n']?'<rPr>'+rp[r.b?'b':'n']+'</rPr>':'')+'<t xml:space="preserve">'+XESC(r.t)+'</t></r>').join('')+'</is></c>';
   return xml.replace(re,()=>c)}
 function xSerial(d){return Math.round((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(1899,11,30))/864e5)}
+/* ===== Insertion de lignes Excel : un CC par ligne (décalage des références, fusions, listes, dessins) ===== */
+const RR=/^(\$?[A-Z]+)(\$?)(\d+)(?::(\$?[A-Z]+)(\$?)(\d+))?$/;
+function shR(s,at,n){return s.split(' ').map(t=>{const m=RR.exec(t);if(!m)return t;let r1=+m[3],r2=m[6]?+m[6]:r1;if(r1>at){r1+=n;r2+=n}else if(r2>=at)r2+=n;return m[1]+m[2]+r1+(m[4]?':'+m[4]+m[5]+r2:(r2!==r1?':'+m[1]+m[2]+r2:''))}).join(' ')}
+function shF(f,at,n,SN,own){return f.split(/("(?:[^"]|"")*")/).map((seg,i)=>i%2?seg:seg.replace(/(?<![\w.$])(?:('[^']+'|&apos;.+?&apos;|[A-Za-z_][\w.]*)!)?(\$?[A-Z]{1,3}\$?\d+)(?::(\$?[A-Z]{1,3}\$?\d+))?(?![\w(])/g,(m,pf,a,b)=>{
+  const sh=pf?pf.replace(/^('|&apos;)|('|&apos;)$/g,''):null;if(sh?sh!==SN:!own)return m;
+  const f1=x=>x.replace(/(\$?[A-Z]{1,3}\$?)(\d+)/,(y,c,r)=>c+(+r>at?+r+n:r));return(pf?pf+'!':'')+f1(a)+(b?':'+f1(b):'')})).join('')}
+function shiftSheet(T,at,n,SN){
+  T=T.replace(/<row r="(\d+)"/g,(m,r)=>+r>at?'<row r="'+(+r+n)+'"':m).replace(/<c r="([A-Z]+)(\d+)"/g,(m,c,r)=>+r>at?'<c r="'+c+(+r+n)+'"':m);
+  T=T.replace(/<mergeCells([^>]*)>([\s\S]*?)<\/mergeCells>/,(m,a,body)=>{const out=[];for(const x of body.matchAll(/<mergeCell ref="([^"]+)"\/>/g)){const q=RR.exec(x[1]);if(!q){out.push(x[1]);continue}
+      const r1=+q[3],r2=+q[6];if(r1===at&&r2===at){out.push(x[1]);for(let i=1;i<=n;i++)out.push(q[1]+q[2]+(at+i)+':'+q[4]+q[5]+(at+i))}else out.push(shR(x[1],at,n))}
+    return'<mergeCells count="'+out.length+'">'+out.map(r=>'<mergeCell ref="'+r+'"/>').join('')+'</mergeCells>'});
+  T=T.replace(/<(conditionalFormatting|dataValidation|hyperlink|dimension|autoFilter|ignoredError|f)\b([^>]*)>/g,(m,t,a)=>'<'+t+a.replace(/\b(sqref|ref)="([^"]*)"/g,(x,k,v)=>k+'="'+shR(v,at,n)+'"')+'>');
+  return T.replace(/<(f|formula|formula1|formula2)\b([^>]*)>([^<]*)<\/\1>/g,(m,t,a,c)=>'<'+t+a+'>'+shF(c,at,n,SN,true)+'</'+t+'>')}
+const lineHt=t=>Math.max(15,Math.ceil(String(t).length/85)*14.5);
+function setHt(T,r,t){return T.replace(new RegExp('<row r="'+r+'"([^>]*)>'),(m,a)=>'<row r="'+r+'"'+a.replace(/\s(ht|customHeight)="[^"]*"/g,'')+' ht="'+lineHt(t)+'" customHeight="1">')}
+function cloneRows(T,at,L,STY){const m=new RegExp('<row r="'+at+'"[^>]*>[\\s\\S]*?</row>').exec(T);if(!m)return T;let add='';
+  L.forEach((ln,k)=>{const r=at+k+1;let x=m[0].replace(new RegExp('<row r="'+at+'"'),'<row r="'+r+'"').replace(/<c r="([A-Z]+)\d+"([^>]*?)(\/>|>[\s\S]*?<\/c>)/g,(q,col,attrs,rest)=>{
+      if(['AG','AI','AJ'].includes(col))return'<c r="'+col+r+'"'+attrs+rest;const s=/\ss="(\d+)"/.exec(attrs);return'<c r="'+col+r+'"'+(s?' s="'+s[1]+'"':'')+'/>'});add+=x});
+  T=T.replace(m[0],()=>m[0]+add);
+  L.forEach((ln,k)=>{const r=at+k+1;const y=ln.runs&&ln.runs.length?xSetRich(T,'AJ'+r,ln.runs,STY):xSet(T,'AJ'+r,ln.text);if(y!==null)T=y;const z2=xSet(T,'AS'+r,null);if(z2!==null)T=z2;T=setHt(T,r,ln.text)});return T}
+async function shiftOthers(z,pT,SN,at,n,touched){
+  for(const nm of Object.keys(z.files)){if(nm===pT||!(/^xl\/worksheets\/sheet\d+\.xml$/.test(nm)||nm==='xl/workbook.xml'))continue;
+    const x=await z.file(nm).async('string'),y=x.replace(/<(f|formula|formula1|formula2|definedName)\b([^>]*)>([^<]*)<\/\1>/g,(m,t,a,c)=>'<'+t+a+'>'+shF(c,at,n,SN,false)+'</'+t+'>');if(y!==x){z.file(nm,y);touched.add(nm)}}
+  const rf=z.file(pT.replace('worksheets/','worksheets/_rels/')+'.rels');if(rf){const dm=/Target="\.\.\/drawings\/(drawing\d+\.xml)"/.exec(await rf.async('string'));
+    if(dm){const dp='xl/drawings/'+dm[1],d=await z.file(dp).async('string'),d2=d.replace(/<xdr:row>(\d+)<\/xdr:row>/g,(m,r)=>+r>=at?'<xdr:row>'+(+r+n)+'</xdr:row>':m);if(d2!==d){z.file(dp,d2);touched.add(dp)}}}}
+function planNums(ops,eds){const cur=ops.map(p=>({row:p.row,no:p.no,s:p.no.split('.').map(Number)})),out=[];
+  for(const e of eds.slice().sort((a,b)=>a.row-b.row)){const n=(e.lines?e.lines.length:1)-1,me=cur.find(c=>c.row===e.row);if(!me||n<1)continue;const d=me.s.length,pre=me.s.slice(0,d-1),last=me.s[d-1];
+    cur.forEach(c=>{if(c===me||c.s.length<d)return;if(pre.every((v,i)=>c.s[i]===v)&&c.s[d-1]>last)c.s[d-1]+=n});
+    for(let i=1;i<=n;i++)out.push({row:e.row,i,no:pre.concat(last+i).join('.')})}return{cur,out}}
+
 async function genXlsm(JSZip,buf,o){const z=await JSZip.loadAsync(buf),log=[],rd=async p=>await z.file(p).async('string');
   const wb=await rd('xl/workbook.xml'),rel=await rd('xl/_rels/workbook.xml.rels');
   const path=name=>{const m=new RegExp('<sheet name="'+name+'"[^>]*r:id="(rId\\d+)"').exec(wb);if(!m)return null;
     const t=new RegExp('<Relationship[^>]*Id="'+m[1]+'"[^>]*Target="([^"]+)"|<Relationship[^>]*Target="([^"]+)"[^>]*Id="'+m[1]+'"').exec(rel);const tg=t[1]||t[2];return 'xl/'+tg.replace(/^\/?(xl\/)?/,'')};
   const pT=path('Tache de maintenance'),pS=path('Suivi Modifications'),pE=path('Entete');
   let T=await rd(pT);const STY=z.file('xl/styles.xml')?await rd('xl/styles.xml'):'';const orig=await JSZip.loadAsync(buf),touched=new Set([pT]);
-  for(const op of o.edits){let x=op.runs&&op.runs.length?xSetRich(T,'AJ'+op.row,op.runs,STY):xSet(T,'AJ'+op.row,op.text);if(x===null){log.push('Ligne '+op.row+' introuvable');continue}T=x;
-    const y=xSet(T,'AS'+op.row,null);if(y!==null)T=y;log.push('Ligne '+op.row+' : étape de consignation remplacée'+(op.clearInduced?' ; tâche induite retirée':''))}
+  const SN='Tache de maintenance',eds=o.edits.slice().sort((a,b)=>b.row-a.row),ins=[];
+  for(const op of eds){const L=op.lines&&op.lines.length?op.lines:[{text:op.text,runs:op.runs}],f0=L[0];let x=f0.runs&&f0.runs.length?xSetRich(T,'AJ'+op.row,f0.runs,STY):xSet(T,'AJ'+op.row,f0.text);if(x===null){log.push('Ligne '+op.row+' introuvable');continue}T=x;
+    const y=xSet(T,'AS'+op.row,null);if(y!==null)T=y;const n=L.length-1;
+    if(n>0){T=shiftSheet(T,op.row,n,SN);T=setHt(T,op.row,f0.text);T=cloneRows(T,op.row,L.slice(1),STY);await shiftOthers(z,pT,SN,op.row,n,touched);ins.push({row:op.row,n})}
+    log.push('Ligne '+op.row+' : '+L.length+' ligne(s) Excel (un CC par ligne)'+(op.clearInduced?' ; tâche induite retirée':''))}
+  if(ins.length){const fr=r0=>r0+ins.filter(e=>e.row<r0).reduce((a,e)=>a+e.n,0);
+    if(o.ops){const P=planNums(o.ops,o.edits.filter(e=>ins.some(i=>i.row===e.row))),setNo=(row,no)=>{const m=new RegExp('<c r="AI'+row+'"[^>]*?(?:/>|>([\\s\\S]*?)</c>)').exec(T);if(!m||/<f[ >]/.test(m[0]))return false;const y=xSet(T,'AI'+row,no);if(y===null)return false;T=y;return true};
+      P.cur.forEach(c=>{if(c.s.join('.')!==c.no)setNo(fr(c.row),c.s.join('.'))});P.out.forEach(q=>setNo(fr(q.row)+q.i,q.no));log.push('Numérotation des étapes mise à jour (étapes suivantes décalées)')}
+    if(z.file('xl/calcChain.xml')){z.remove('xl/calcChain.xml');touched.add('xl/calcChain.xml');let r2=await rd('xl/_rels/workbook.xml.rels');z.file('xl/_rels/workbook.xml.rels',r2.replace(/<Relationship\b[^>]*calcChain[^>]*\/>/,''));touched.add('xl/_rels/workbook.xml.rels');let ct=await rd('[Content_Types].xml');z.file('[Content_Types].xml',ct.replace(/<Override\b[^>]*calcChain[^>]*\/>/,''));touched.add('[Content_Types].xml')}
+    let w=await rd('xl/workbook.xml');z.file('xl/workbook.xml',w.replace(/<calcPr\b([^>]*?)(\/?)>/,(m,a,sl)=>/fullCalcOnLoad/.test(a)?m:'<calcPr'+a+' fullCalcOnLoad="1"'+sl+'>'));touched.add('xl/workbook.xml');
+    log.push('Références, fusions, listes et formules décalées ; recalcul complet à l’ouverture : vérifier durées et totaux dans Excel')}
   if(o.figure){const drf=z.file(pT.replace('worksheets/','worksheets/_rels/')+'.rels'),dr=drf?await drf.async('string'):'',dm=/Target="\.\.\/drawings\/(drawing\d+\.xml)"/.exec(dr);
     if(dm){const dp='xl/drawings/'+dm[1],rp='xl/drawings/_rels/'+dm[1]+'.rels';let D=await rd(dp),R=await rd(rp);
       const names=Object.keys(z.files).filter(n=>/^xl\/media\/image\d+\./.test(n)).map(n=>+/image(\d+)\./.exec(n)[1]);const n=Math.max(0,...names)+1,mp='xl/media/image'+n+'.jpeg';
@@ -394,7 +433,7 @@ function conclTab(p){const c=S.concl,t=c.top,sy=c.top?c.top.i.ref.split('/')[0]:
  const b=$('#g2');if(b)b.onclick=()=>makeFile($('#gl2'))}
 function KBW(c){const w=c.top&&c.top.why.find(x=>/Cas validé/.test(x));return w&&/radiateur multi|vérifier/.test(w)?'<div class="note">Radiateur multi-diodes : le CC retenu correspond au cas validé ; vérifier que toutes les diodes du radiateur sont sur la ligne concernée.</div>':''}
 function genTab(p){const st=steps();S.st=st;
- p.innerHTML='<div class="card"><h2>Fichier FTM corrigé</h2>'+(st.it.length?'<div>CC (un par ligne) :<br>'+st.it.map(x=>'• <b>'+esc(x.f.label)+'</b> (Rep'+x.rep+')').join('<br>')+'<br>Figure <b>Fig'+st.fig+'</b></div>':'<div class="warn">Aucun CC retenu.</div>')+
+ p.innerHTML='<div class="card"><h2>Fichier FTM corrigé</h2>'+(st.it.length?'<div>CC (un par ligne Excel) :<br>'+st.it.map(x=>'• <b>'+esc(x.f.label)+'</b> (Rep'+x.rep+')').join('<br>')+'<br>Figure <b>Fig'+st.fig+'</b></div>':'<div class="warn">Aucun CC retenu.</div>')+
  '<div class="mut" id="cvmsg" style="margin:8px 0;font-size:13px"></div><canvas id="cv" style="max-width:100%;border:1px solid var(--bd);border-radius:8px" hidden></canvas>'+
  '<div class="row" style="margin-top:10px"><div><label>Autre photo (facultatif) — puis cliquer sur le disjoncteur</label><input type="file" id="ph" accept="image/*"></div><div style="flex:0 0 auto"><button id="mk">Générer le .xlsm corrigé</button></div></div><div id="gl" class="mut" style="margin-top:8px;white-space:pre-wrap"></div></div>';
  loadPhoto().then(draw);$('#ph').onchange=e=>{const fl=e.target.files[0];if(!fl)return;const im=new Image();im.onload=()=>{S.photo={key:'upload',img:im,auto:false};S.marks=[];draw()};im.src=URL.createObjectURL(fl)};
@@ -408,14 +447,14 @@ function draw(){const cv=$('#cv');if(!cv)return;const st=S.st;if(!S.photo||!S.ph
   c.beginPath();c.moveTo(px,py);c.lineTo(px-ux*16-uy*7,py-uy*16+ux*7);c.lineTo(px-ux*16+uy*7,py-uy*16-ux*7);c.fill();c.fillStyle='#fff';c.strokeStyle='#000';c.fillRect(bx,by,bw,bh);c.strokeRect(bx,by,bw,bh);c.fillStyle='#000';c.font='bold 20px Arial';c.textAlign='center';c.textBaseline='middle';c.fillText(String(st.it[i].rep),bx+bw/2,by+bh/2)});
  $('#cvmsg').textContent=S.photo.key==='upload'?(S.marks.length<st.it.length?'Cliquez sur le disjoncteur '+st.it[S.marks.length].f.label+'.':'Repérage terminé.'):'Photo de la bibliothèque : '+D.photos[S.photo.key].desc+' — repérage automatique (clic pour corriger).'}
 async function makeFile(gl){const st=steps();S.st=st;if(!st.it.length)return gl.textContent='Aucun CC sélectionné.';await loadPhoto();
- const edits=[];S.ops.forEach(o=>{if(/d[eé]consigner/i.test(o.tx))edits.push({row:o.row,text:st.l2,runs:window.ftmRuns?ftmRuns('Enclencher'):null,clearInduced:1});else if(/consigner/i.test(o.tx))edits.push({row:o.row,text:st.l1,runs:window.ftmRuns?ftmRuns('Déclencher'):null,clearInduced:1})});
+ const edits=[];const mkE=(o,verb,txt)=>({row:o.row,text:txt,runs:window.ftmRuns?ftmRuns(verb):null,lines:txt.split('\n').map((t,i)=>({text:t,runs:window.ftmRuns?ftmRuns(verb,i):null})),clearInduced:1});S.ops.forEach(o=>{if(/d[eé]consigner/i.test(o.tx))edits.push(mkE(o,'Enclencher',st.l2));else if(/consigner/i.test(o.tx))edits.push(mkE(o,'Déclencher',st.l1))});
  if(!edits.length)return gl.textContent='Aucune étape « Consigner / Déconsigner » trouvée : insérez les étapes manuellement (onglet « Corrections »).';
  let figure=null;const ph=S.photo;if(ph&&ph.img&&S.marks.length>=st.it.length){let bytes,w,h;
    if(ph.key!=='upload'){bytes=Uint8Array.from(atob(D.photos[ph.key].jpg),c=>c.charCodeAt(0));w=D.photos[ph.key].w;h=D.photos[ph.key].h}
    else{const c=document.createElement('canvas'),sc=Math.min(1,1200/ph.img.width);c.width=ph.img.width*sc;c.height=ph.img.height*sc;c.getContext('2d').drawImage(ph.img,0,0,c.width,c.height);const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.88));bytes=new Uint8Array(await b.arrayBuffer());w=c.width;h=c.height}
    const cx=3058900;figure={bytes,cx,cy:Math.min(3000000,Math.round(cx*h/w)),no:st.fig,marks:st.it.map((x,i)=>({x:S.marks[i].x,y:S.marks[i].y,rep:x.rep}))}}
  const rev=nextRev(S.lastRev),nm=$('#wr').value;
- const r=await genXlsm(JSZip,S.buf,{edits,figure,rev:{idx:rev,date:new Date(),name:nm,signName:nm,desc:'Modification de la mise en sécurité : consignation électrique ciblée (disjoncteur '+st.it.map(x=>x.f.label).join(', ')+').',pages:'Tâche de maintenance'}});
+ const r=await genXlsm(JSZip,S.buf,{edits,figure,ops:S.ops.map(p=>({row:p.row,no:p.no})),rev:{idx:rev,date:new Date(),name:nm,signName:nm,desc:'Modification de la mise en sécurité : consignation électrique ciblée (disjoncteur '+st.it.map(x=>x.f.label).join(', ')+').',pages:'Tâche de maintenance'}});
  if(!figure)r.log.push('Pas de figure ajoutée (aucune photo repérée) : à insérer manuellement.');
  const fn0=S.fname.replace(/_\d{3}(-\d{2}|[A-Z])(\.xlsm)$/i,'_'+rev+'$2'),fn=fn0===S.fname?S.fname.replace(/(\.xls[mx])$/i,'_'+rev+'$1'):fn0;gl.textContent=r.log.join('\n')+'\nFichier : '+fn;
  S.out={fn:fn,data:r.bytes};
@@ -504,8 +543,8 @@ function makeFTMCore(D,E,getS,NORM,expandQ){
   /* 3 : cas validés par le rédacteur (base de connaissances de la page) */
   const kb=KB.filter(b=>b.k.every(k=>T.includes(k)));
   for(const b of kb){let m=[...M.values()].find(x=>x.label===b.cc);
-   if(!m){const t=Object.keys(D.dev).find(t=>D.dev[t][0]===b.cc&&/^\d{2}Q/.test(t));if(t)M.set(t,m={tag:t,label:b.cc,i:E.info(t),feeds:new Set(),sc:0,why:[]})}
-   if(m){m.sc+=100;m.why.push('Cas validé : '+b.src)}}
+   
+   if(m){m.sc+=.05;m.why.push('Comparaison : un cas antérieur désigne aussi ce CC ('+b.src+') — information seulement')}}
   const nf=Math.max(1,focus.length);
   for(const m of M.values()){m.why.push(m.feeds.size+' composant(s) retenu(s) sur '+nf+' alimenté(s) directement par ce CC');
    if(loc&&m.i.loc===loc){m.sc+=.2;m.why.push('Même armoire que la FTM ('+loc+')')}}
@@ -753,7 +792,7 @@ function model(){
   if(S.dosFor!==key){S.dosFor=key;S.caseId=null;S.dosComp=comps[0]?comps[0].tag:'';
     S.dosBase=(S.prim||[]).map(f=>f.t);S.dosSel=new Set(S.dosBase);
     const sm=similar(S.title,S.dosComp)[0];S.dosMem=sm||null;
-    if(sm&&sm.s>=.6&&(!S.dosComp||sm.c.comp===S.dosComp))sm.c.cc.forEach(t=>S.dosSel.add(t));
+    
     S.dosSelInit=null}
   if(S.dosComp&&!comps.some(c=>c.tag===S.dosComp))S.dosComp=comps[0]?comps[0].tag:'';
   const comp=S.dosComp;let sys=A?A.systeme:(T?T.i.ref.split('/')[0]:''),fk=null,note='';
@@ -769,7 +808,7 @@ function ccRows(m){
   const rows=[],seen=new Set();
   const add=(t,origin,cov)=>{if(seen.has(t))return;seen.add(t);const i=ISO.ccInfo(t);rows.push({t,n:i.n,d:i.d,l:i.l,f:i.f,p:i.p,cars:ISO.carsTxt(t),origin,cov:cov||''})};
   S.dosBase.forEach(t=>add(t,'Analyse FTM — en série directe sur le composant'));
-  similar(S.title,m.comp).forEach(x=>x.c.cc.forEach(t=>add(t,'Mémoire — cas similaire du '+x.c.date+' ('+Math.round(x.s*100)+' %)')));
+  similar(S.title,m.comp).forEach(x=>x.c.cc.forEach(t=>add(t,'Comparaison — cas similaire du '+x.c.date+' ('+Math.round(x.s*100)+' %)')));
   if(m.R){m.R.own.forEach(t=>add(t,'Propre à la fonction (sur ses folios)'));
     m.R.up.slice(0,12).forEach(([t,a])=>add(t,'Amont, tracé jusqu’aux composants',a.seeds.size+'/'+m.R.loads.length));
     m.R.ext.filter(e=>e[2]>=5).slice(0,8).forEach(([t])=>add(t,'Lié par n° de fil — à vérifier sur le folio'))}
@@ -797,7 +836,7 @@ function reasonHtml(m){const A=m.A;if(!A)return'';
 function memHtml(m){const st=stats(),sm=similar(S.title,m.comp);
   let h='<div class="mut" style="margin-bottom:6px"><b>'+st.n+'</b> cas en mémoire'+(st.w?' · proposition automatique confirmée sans correction dans <b>'+st.ok+' / '+st.w+'</b> cas ('+Math.round(100*st.ok/st.w)+' %)':'')+(memOK?'':' · <span class="err">stockage navigateur indisponible : utilisez « Exporter »</span>')+'</div>';
   h+=sm.length?'<h3>Cas déjà traités qui ressemblent à celui-ci</h3><div class="tw"><table><tr><th>Ressemblance</th><th>Date</th><th>Fichier</th><th>Système</th><th>Composant</th><th>CC retenus</th></tr>'+sm.map(x=>'<tr><td>'+Math.round(x.s*100)+' %</td><td>'+esc(x.c.date)+'</td><td>'+esc(x.c.file)+'</td><td>'+esc(x.c.sys)+'</td><td>'+esc(x.c.comp||x.c.compName||'—')+'</td><td>'+esc((x.c.ccNames||[]).join(', '))+'</td></tr>').join('')+'</table></div>':'<div class="mut">Aucun cas similaire en mémoire pour l’instant : celui-ci sera le premier de sa famille.</div>';
-  if(S.dosMem&&S.dosMem.s>=.6)h+='<div class="note" style="border-color:var(--ok)">Cas quasi identique déjà validé : ses CC ont été proposés d’office. Vérifiez qu’ils restent valables.</div>';
+  if(S.dosMem&&S.dosMem.s>=.6)h+='<div class="note" style="border-color:var(--ok)">Cas quasi identique déjà validé : à comparer avec l’analyse (il n’est pas utilisé pour choisir le CC).</div>';
   h+='<div class="row" style="margin-top:10px"><div style="flex:0 0 auto"><button id="msave" class="s">Valider et mémoriser ce cas</button></div><div style="flex:0 0 auto"><button id="mexp" class="s">Exporter la mémoire (.json)</button></div><div style="flex:0 0 auto"><label style="margin:0">Importer <input type="file" id="mimp" accept=".json" style="display:none"><span class="s" style="display:inline-block;border:1px solid var(--bd);border-radius:8px;padding:5px 9px;cursor:pointer;font-size:13px;color:var(--tx)" onclick="document.getElementById(\'mimp\').click()">Choisir…</span></label></div><div style="flex:0 0 auto"><button id="mtool" class="s">Télécharger l’outil mis à jour (mémoire intégrée)</button></div></div><div id="mmsg" class="mut" style="margin-top:6px;font-size:13px"></div>';
   if(MEM.length)h+='<details style="margin-top:8px"><summary class="mut">Historique ('+MEM.length+')</summary><div class="tw"><table><tr><th>Date</th><th>Fichier</th><th>Système</th><th>Composant</th><th>CC</th><th></th></tr>'+MEM.slice().reverse().map(c=>'<tr><td>'+esc(c.date)+'</td><td>'+esc(c.file)+'</td><td>'+esc(c.sys)+'</td><td>'+esc(c.comp||c.compName||'—')+'</td><td>'+esc((c.ccNames||[]).join(', '))+'</td><td><button class="s mdel" data-id="'+c.id+'">Supprimer</button></td></tr>').join('')+'</table></div></details>';
   return h}
@@ -808,7 +847,7 @@ function bindMem(p,m){const g=id=>document.getElementById(id),msg=t=>{const e=g(
   const im=g('mimp');if(im)im.onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const a=JSON.parse(await f.text());const mp=new Map(MEM.map(c=>[c.id,c]));a.forEach(c=>c&&c.id&&mp.set(c.id,c));MEM=[...mp.values()].sort((x,y)=>x.id-y.id);memSave();rebuildKB();g('dmem').innerHTML=memHtml(m);bindMem(p,m);msg('Mémoire importée : '+MEM.length+' cas.')}catch(err){msg('Fichier invalide.')}};
   const tl=g('mtool');if(tl)tl.onclick=()=>{const c=document.documentElement.cloneNode(true);
     ['res','tabs','pane','qout','isoOut','fa','isoTree'].forEach(i=>{const x=c.querySelector('#'+i);if(x)x.innerHTML=''});const r=c.querySelector('#res');if(r)r.setAttribute('hidden','');
-    const bsd=c.querySelector('#brain-seed');if(bsd&&window.BRAIN)bsd.textContent=BRAIN.dump();const bm=c.querySelector('#brainMain');if(bm)bm.innerHTML='';const seed=c.querySelector('#mem-seed');if(seed)seed.textContent=JSON.stringify(MEM).replace(/</g,'\\u003c');
+    const bsd=c.querySelector('#brain-seed');if(bsd&&window.BRAIN)bsd.textContent=BRAIN.dump();['brainMain','vrd','brn'].forEach(i=>{const q=c.querySelector('#'+i);if(q&&i==='brainMain')q.innerHTML=''});const seed=c.querySelector('#mem-seed');if(seed)seed.textContent=JSON.stringify(MEM).replace(/</g,'\\u003c');
     dl('ftm-offline.html','<!DOCTYPE html>\n'+c.outerHTML,'text/html');msg('Nouvel outil téléchargé : remplacez l’ancien fichier, la mémoire est intégrée.')};
   p.querySelectorAll('.mdel').forEach(b=>b.onclick=()=>{MEM=MEM.filter(c=>String(c.id)!==b.dataset.id);memSave();rebuildKB();g('dmem').innerHTML=memHtml(m);bindMem(p,m)})}
 /* ---------- photo ---------- */
@@ -821,7 +860,7 @@ function drawPhoto(){const cv=document.getElementById('dcv'),msg=document.getEle
     msg.textContent='Photo de la bibliothèque : '+D.photos[S.photo.key].desc+(S.marks.length<S.prim.length?' — tous les CC ne sont pas repérés sur cette photo (la figure ne sera pas ajoutée automatiquement).':'')})}
 
 /* ---------- consensus multi-méthodes ---------- */
-const METH={A:'Traçage schéma (composant retenu)',B:'Traçage de tous les composants candidats',C:'Désignation du CC ↔ texte de la FTM',D:'CC cité dans la FTM',E:'Mémoire (cas similaires)',F:'Armoire + photo de la bibliothèque',G:'Isolement de la fonction (amont / propre)',H:'Rapprochement LCC',I:'Cerveau (mémoire cumulée : cas, armoires, photos, explications)'};
+const METH={A:'Traçage schéma (composant retenu)',B:'Traçage de tous les composants candidats',C:'Désignation du CC ↔ texte de la FTM',D:'CC cité dans la FTM',E:'Comparaison avec les cas similaires (non décisive)',F:'Armoire + photo de la bibliothèque',G:'Isolement de la fonction (amont / propre)',H:'Rapprochement LCC',I:'Comparaison avec la mémoire cumulée (non décisive)'};
 function consensus(m){
   const V=new Map(),T=S.title||'',NT=NORM(T),tt=tok(T);
   const vote=(t,k,w,why)=>{if(!D.dev[t]&&!(ISO.ccInfo(t).n!==t))return;const e=V.get(t)||V.set(t,{t,methods:new Map(),score:0}).get(t);if(!e.methods.has(k)){e.methods.set(k,why);e.score+=w}};
@@ -835,8 +874,8 @@ function consensus(m){
     if(loc&&d[2]!==loc)continue;const dt=tok(d[0]+' '+d[1]);if(!dt.length)continue;const sh=dt.filter(w=>tt.includes(w));const ov=sh.length/dt.length;
     if(sh.length>=2&&ov>=.5)vote(t,'C',2*ov,'mots communs : '+sh.slice(0,4).join(', '));
     else if(quoted.some(q=>q.length>3&&NORM(d[1]).includes(q)))vote(t,'C',2,'la ligne citée « '+q0(quoted)+' » figure dans sa description')}
-  similar(T,m.comp).forEach(x=>x.c.cc.forEach(t=>vote(t,'E',2*x.s,'cas du '+x.c.date+' ('+Math.round(x.s*100)+' %)')));
-  try{(window.BRAIN?BRAIN.suggest(T,m.comp,loc):[]).slice(0,4).forEach(x=>vote(x.t,'I',1.5*Math.min(1,x.p+.3),x.why[0]))}catch(e){}
+  similar(T,m.comp).forEach(x=>x.c.cc.forEach(t=>vote(t,'E',.3*x.s,'cas du '+x.c.date+' ('+Math.round(x.s*100)+' %)')));
+  try{(window.BRAIN?BRAIN.suggest(T,m.comp,loc):[]).slice(0,4).forEach(x=>vote(x.t,'I',.3*Math.min(1,x.p+.3),x.why[0]))}catch(e){}
   for(const e of V.values()){const i=ISO.ccInfo(e.t);if(loc&&i.l===loc){const f=findPhoto(i.n);if(f)e.methods.has('F')||(e.methods.set('F','même armoire ('+loc+') et CC repéré sur la photo'),e.score+=1)}}
   if(m.R){m.R.own.forEach(t=>vote(t,'G',.8,'CC propre aux folios de la fonction'));m.R.up.slice(0,8).forEach(([t,a])=>{if(a.seeds.size/Math.max(1,m.R.loads.length)>=.5)vote(t,'G',1,'amont de '+a.seeds.size+'/'+m.R.loads.length+' composants de la fonction')})}
   const lc=(S.lccm||[])[0];if(lc){const lt=tok(lc[0]+' '+lc[1]+' '+lc[2]);for(const e of V.values()){const i=ISO.ccInfo(e.t),dt=tok(i.n+' '+i.d),sh=dt.filter(w=>lt.includes(w));if(sh.length>=2)vote(e.t,'H',1,'LCC « '+lc[1]+' » : '+sh.slice(0,3).join(', '))}}
@@ -853,9 +892,9 @@ function consHtml(m){const C=S.cons||[];if(!C.length)return'<div class="warn">Au
   return h}
 /* ---------- règles d’écriture + gras ciblé ---------- */
 const BK='ftm_bold';let BOLD={cc:true,rep:true,line:false,arm:false};try{Object.assign(BOLD,JSON.parse(localStorage.getItem(BK)||'{}'))}catch(e){}
-window.ftmRuns=function(verb){const st=S.st||steps();const runs=[];
+window.ftmRuns=function(verb,only){const st=S.st||steps();const runs=[];
   const push=(t,b)=>{if(!t)return;const l=runs[runs.length-1];if(l&&l.b===b)l.t+=t;else runs.push({t,b})};
-  st.it.forEach((x,i)=>{if(i)push('\n',false);
+  st.it.forEach((x,i)=>{if(only!==undefined&&i!==only)return;if(i&&only===undefined)push('\n',false);
     push(verb+' le disjoncteur ',false);push(x.f.label,BOLD.cc);push(' ',false);push('Rep'+x.rep+'(Fig'+st.fig+')',BOLD.rep);
     push(' de la ligne « ',false);push(x.line,BOLD.line);push(' » dans l’',false);push(x.loc,BOLD.arm);push(' du poste de conduite concerné.',false)});
   return runs};
@@ -863,7 +902,7 @@ function rulesHtml(st){if(!st.it.length)return'';const vs=new Set((S.verbs||[]).
   const ck=(ok,msg)=>rows.push('<div class="'+(ok?'ok':'err')+'">'+(ok?'✔ ':'✘ ')+esc(msg)+'</div>');
   const L1=st.l1.split('\n'),L2=st.l2.split('\n');
   ck(L1.length===L2.length&&L1.length===st.it.length,'Autant de « Déclencher » ('+L1.length+') que d’« Enclencher » ('+L2.length+') : remise sous tension complète.');
-  ck(L1.length===st.it.length&&L2.length===st.it.length&&[...L1,...L2].every(x=>(x.match(/disjoncteur /g)||[]).length===1),'Chaque CC est sur sa propre ligne ('+st.it.length+' CC → '+st.it.length+' lignes « Déclencher » et '+st.it.length+' « Enclencher »).');
+  ck(L1.length===st.it.length&&L2.length===st.it.length&&[...L1,...L2].every(x=>(x.match(/disjoncteur /g)||[]).length===1),'Chaque CC dans sa propre ligne et sa propre cellule Excel ('+st.it.length+' CC → '+st.it.length+' lignes « Déclencher » et '+st.it.length+' « Enclencher »).');
   ck([...L1,...L2].every(x=>/^(Déclencher|Enclencher) /.test(x)),'Seuls les verbes « Déclencher » et « Enclencher » sont utilisés (jamais « Consigner / Déconsigner »).');
   if(vs.size)ck(vs.has('declencher')&&vs.has('enclencher'),'Les deux verbes figurent dans la « Liste des verbes d’action » de la FTM.');
   ck([...L1,...L2].every(x=>/[.]$/.test(x)),'Chaque phrase se termine par un point.');
@@ -899,7 +938,7 @@ window.dosTab=function(p){
   if(A&&A.alertes&&A.alertes.length)h+='<div class="note">'+A.alertes.slice(0,4).map(esc).join('<br>')+'</div>';
   h+='</div><div class="card"><h2>4 · Vote de plusieurs méthodes d’analyse</h2>'+consHtml(m)+'</div><div class="card"><h2>5 · Pourquoi ces CC ? Que coupent-ils exactement ?</h2>'+whyHtml(m)+reasonHtml(m)+'</div>';
   const st=steps();S.st=st;
-  h+='<div class="card"><h2>6 · FTM à créer</h2>'+(st.it.length?'<div style="margin:0 0 8px;line-height:1.6">'+previewHtml('Déclencher')+'<br><br>'+previewHtml('Enclencher')+'</div>'+boldHtml()+'<div style="margin-top:8px">'+rulesHtml(st)+'</div><div class="mut">Figure : Fig'+st.fig+' · tableau de suivi : indice '+esc(nextRev(S.lastRev))+' · rédacteur : '+esc($('#wr').value)+'</div>':'<div class="warn">Cochez au moins un CC.</div>')+
+  h+='<div class="card" id="vrd"></div>';h+='<div class="card"><h2>6 · FTM à créer</h2>'+(st.it.length?'<div style="margin:0 0 8px;line-height:1.6">'+previewHtml('Déclencher')+'<br><br>'+previewHtml('Enclencher')+'</div>'+boldHtml()+'<div style="margin-top:8px">'+rulesHtml(st)+'</div><div class="mut">Figure : Fig'+st.fig+' · tableau de suivi : indice '+esc(nextRev(S.lastRev))+' · rédacteur : '+esc($('#wr').value)+'</div>':'<div class="warn">Cochez au moins un CC.</div>')+
    '<div class="row" style="margin-top:10px"><div style="flex:0 0 auto"><button id="dmk"'+(st.it.length?'':' disabled')+'>Créer la FTM corrigée (.xlsm)</button></div></div><div id="dgl" class="mut" style="margin-top:8px;white-space:pre-wrap"></div></div>';
   h+='<div class="card"><h2>7 · Mémoire et apprentissage</h2><div id="dmem">'+memHtml(m)+'</div></div><div class="card" id="brn"></div>';
   p.innerHTML=h;
@@ -909,13 +948,75 @@ window.dosTab=function(p){
   p.querySelectorAll('.dcc').forEach(cb=>cb.onchange=()=>{cb.checked?S.dosSel.add(cb.dataset.t):S.dosSel.delete(cb.dataset.t);applySel();dosTab(p)});
   const mk=document.getElementById('dmk');if(mk)mk.onclick=async()=>{mk.disabled=true;try{await makeFile(document.getElementById('dgl'))}finally{mk.disabled=false}};
   p.querySelectorAll('.dbold').forEach(cb=>cb.onchange=()=>{BOLD[cb.dataset.k]=cb.checked;try{localStorage.setItem(BK,JSON.stringify(BOLD))}catch(e){}dosTab(p)});
-  bindMem(p,m);drawPhoto();if(window.BRAIN)BRAIN.mount(p,m)};
+  bindMem(p,m);drawPhoto();try{if(window.VERDICT)VERDICT.render(p,m)}catch(e){const v=document.getElementById('vrd');if(v)v.innerHTML='<div class="warn">Verdict indisponible : '+esc(e.message||e)+'</div>'}try{if(window.BRAIN)BRAIN.mount(p,m)}catch(e){}};
 document.getElementById('f').addEventListener('change',()=>{if(document.getElementById('f').files[0])document.getElementById('go').click()});
 })();
 </script>
 
 
 
+<script>
+/* ===== VERDICT : analyse approfondie et fiabilité du CC (seuil 80 %) — les cas précédents ne servent qu'à comparer ===== */
+(function(){
+const $=s=>document.querySelector(s),X=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const W={serie:.24,preuve:.08,compo:.18,couv:.08,armo:.06,accord:.16,texte:.06,alt:.06,propre:.08};
+const LBL={serie:'CC en série directe avec le composant (sens alimentation établi)',preuve:'Solidité des preuves du tracé',compo:'Certitude sur le composant visé',couv:'Tous les composants candidats sont couverts',armo:'Armoire cohérente avec la FTM',accord:'Accord de méthodes indépendantes (A, B, C, D, F, G, H)',texte:'Désignation du CC retrouvée dans le texte de la FTM',alt:'Aucune autre voie d’alimentation',propre:'Tracé sans renvoi non résolu ni sens inconnu'};
+const ACT={serie:'vérifier sur le folio que ce CC est bien en série avec le composant',preuve:'contrôler le tracé sur le folio indiqué',compo:'préciser le repère du composant dans la FTM (ex. 52RV20)',couv:'vérifier que tous les composants de la tâche sont alimentés par ce CC',armo:'confirmer l’armoire sur la figure',accord:'recouper avec la LCC et la désignation du CC',texte:'nommer le CC dans la FTM',alt:'identifier les autres alimentations et ajouter leurs CC',propre:'résoudre les renvois inter-folios signalés'};
+const IND=['A','B','C','D','F','G','H'],trc=new Map();
+const tr=c=>{if(!trc.has(c)){let r=[];try{r=E.trace(c)}catch(e){}trc.set(c,r)}return trc.get(c)};
+function ev(cc,m,comps){const main=m.comp||comps[0],loc=(m.A&&m.A.armoire)||(main&&D.dev[main]?D.dev[main][2]:''),info=ISO.ccInfo(cc);
+  const items=c=>tr(c).flatMap(x=>x.found.filter(f=>f.k==='CC'&&f.t===cc).map(f=>Object.assign({},f,{wire:x.wire.join(', '),term:x.term})));
+  const mi=main?items(main):[],direct=mi.find(f=>f.d===0&&f.dir==='feed'),far=mi.find(f=>f.dir==='feed'),unk=mi.find(f=>f.dir==='unk'),best=direct||far||unk||mi[0]||null,c={};
+  c.serie=direct?1:far?.55:unk?.3:mi.length?.05:0;
+  c.preuve=best?Math.min(1,.45+.18*(best.evd||[]).length):0;
+  const cf={'élevée':1,'moyenne':.65,'faible':.3}[m.A&&m.A.confiance],cited=main&&new RegExp('(^|[^0-9A-Z])'+main+'([^0-9A-Z]|$)','i').test(S.title||'');
+  c.compo=cited?1:(cf!=null?cf:(comps.length===1?.7:.4));
+  c.couv=comps.length?comps.filter(x=>items(x).some(f=>f.dir==='feed'&&f.d===0)).length/comps.length:0;
+  c.armo=!loc?.5:(info.l===loc?1:.35);
+  const cn=(S.cons||[]).find(e=>e.t===cc),ms=cn?[...cn.methods.keys()].filter(k=>IND.includes(k)):[];
+  c.accord=Math.min(1,ms.length/4);c.texte=ms.includes('C')||ms.includes('D')?1:0;
+  const oth=new Set();if(main)tr(main).forEach(x=>x.found.forEach(f=>{if((f.k==='CC'&&f.t!==cc&&f.dir==='feed'&&f.d<=2)||(f.k==='SOURCE'&&f.d<=2))oth.add(f.t)}));
+  c.alt=Math.max(0,1-.25*oth.size);
+  const tt=main?tr(main):[],amb=tt.reduce((a,x)=>a+x.amb.length,0),dead=tt.reduce((a,x)=>a+x.dead.length,0),nu=tt.reduce((a,x)=>a+x.found.filter(f=>f.k==='CC'&&f.dir==='unk').length,0);
+  c.propre=Math.max(0,1-.12*amb-.04*nu-.03*dead);
+  let s=0;for(const k in W)s+=W[k]*c[k];s*=100;const caps=[];
+  if(c.serie===0){s=Math.min(s,40);caps.push('aucun tracé entre ce CC et le composant : plafonné à 40 %')}else if(c.serie<1){s=Math.min(s,70);caps.push('CC non en série directe : plafonné à 70 %')}
+  return{cc,info,s,c,best,others:[...oth],ms,caps,loc,main,amb,nu}}
+const pc=x=>Math.round(x*100)+' %';
+function render(p,m){const box=$('#vrd');if(!box)return;trc.clear();
+  const comps=(m.comps||[]).map(c=>c.tag).slice(0,4);if(m.comp&&!comps.includes(m.comp))comps.unshift(m.comp);
+  const pool=new Set([...(S.cons||[]).slice(0,8).map(e=>e.t),...(S.dosBase||[]),...(S.dosSel||[]),...(m.R?m.R.up.slice(0,6).map(x=>x[0]):[])]);
+  const R=[...pool].filter(t=>D.dev[t]||ISO.ccInfo(t).n!==t).map(t=>ev(t,m,comps)).sort((a,b)=>b.s-a.s);
+  if(!R.length){box.innerHTML='<h2>5 bis · Verdict de fiabilité</h2><div class="warn">Aucun CC candidat : fiabilité non évaluable. Précisez le composant et l’armoire dans la FTM.</div>';VERDICT.last=null;return}
+  if(R[1]&&R[1].s>=60&&R[0].s-R[1].s<6){R[0].s-=6;R[0].caps.push('un rival est à moins de 6 points : −6')}R.sort((a,b)=>b.s-a.s);
+  const top=R[0],rv=R[1],ok=top.s>=80,b=top.best,sel=S.dosSel||new Set();VERDICT.last={top,ok,R};
+  const defs=Object.keys(W).map(k=>[k,W[k]*(1-top.c[k])*100]).filter(x=>x[1]>=1).sort((a,b)=>b[1]-a[1]);
+  const cmp=window.BRAIN?BRAIN.suggest(S.title||'',m.comp,top.loc):[];
+  const cm=!cmp.length?'aucun cas précédent comparable : rien à comparer.':cmp.some(x=>x.t===top.cc)?'les cas précédents comparables ont aussi retenu ce CC ('+pc(cmp.find(x=>x.t===top.cc).p)+') : concordance, à titre d’information.':'divergence : les cas précédents retenaient plutôt '+ISO.ccInfo(cmp[0].t).n+' — comparer, mais le choix ci-dessus repose uniquement sur l’analyse des schémas.';
+  let why='';if(rv){const d=Object.keys(W).map(k=>[k,(top.c[k]-rv.c[k])*W[k]]).sort((a,b)=>b[1]-a[1])[0];why='écarté de '+(top.s-rv.s).toFixed(0)+' points, surtout sur « '+LBL[d[0]].toLowerCase()+' »'}
+  const ref=[ 'le folio '+top.info.f+' montre que la borne du composant n’est pas alimentée par ce CC',
+    (m.R&&m.R.dio&&m.R.dio.length)?'une des '+m.R.dio.length+' diode(s) de la fonction réalimente la ligne depuis une autre source':'une autre alimentation existe hors du dessin',
+    'la FTM vise en réalité un autre composant que '+(top.main||'celui retenu')];
+  const bar=v=>'<span style="display:inline-block;width:70px;height:8px;background:var(--bd);border-radius:4px;vertical-align:middle"><span style="display:block;height:8px;width:'+Math.round(v*100)+'%;background:'+(v>=.8?'var(--ok)':v>=.5?'var(--warn)':'var(--err)')+';border-radius:4px"></span></span> ';
+  let h='<h2>5 bis · Verdict de fiabilité et raisonnement approfondi</h2><div style="font-size:16px;padding:8px 10px;border-radius:8px;border:2px solid '+(ok?'var(--ok)':'var(--err)')+'">CC le plus fiable : <b>'+X(top.info.n)+'</b> <span class="mut">('+X(top.cc)+' · '+X(top.info.l)+' · '+X(top.info.f)+')</span><br>Fiabilité calculée : <b class="'+(ok?'ok':'err')+'">'+top.s.toFixed(0)+' %</b> — '+(ok?'au-dessus du seuil de 80 % : CC fiable.':'sous le seuil de 80 % : ne pas valider sans les vérifications ci-dessous.')+'</div>';
+  if(top.caps.length)h+='<div class="note">'+top.caps.map(X).join('<br>')+'</div>';
+  if(sel.size&&!sel.has(top.cc))h+='<div class="note">Le CC actuellement coché ne correspond pas au plus fiable. <button class="s" id="vrt">Retenir '+X(top.info.n)+'</button></div>';
+  h+='<h3>Critères (preuves indépendantes, pas d’influence des cas précédents)</h3><div class="tw"><table><tr><th>Critère</th><th>Poids</th><th>Résultat</th></tr>'+Object.keys(W).map(k=>'<tr><td>'+X(LBL[k])+'</td><td>'+Math.round(W[k]*100)+' %</td><td>'+bar(top.c[k])+pc(top.c[k])+'</td></tr>').join('')+'</table></div>';
+  h+='<h3>Raisonnement</h3><ol style="margin:4px 0 0 18px;padding:0">'+[
+   'Composant visé : '+X(top.main?top.main+' '+(D.dev[top.main]?D.dev[top.main][0]:''):'non précisé')+' — certitude '+pc(top.c.compo)+'.',
+   'Chaîne d’énergie : '+(b?'borne '+X(b.term)+(b.wire?' (fil '+X(b.wire)+')':'')+' ← '+X((b.path&&b.path.length?b.path.join(' ▸ ')+' ▸ ':'')+top.info.n)+' — '+(b.d===0?'liaison directe, sens alimentation établi par le dessin':b.dir==='feed'?'liaison indirecte (via '+b.d+' élément(s))':'sens non établi'):'aucun chemin tracé entre le CC et le composant')+'.',
+   'Unicité : '+(top.others.length?'autres voies d’alimentation détectées ('+top.others.slice(0,5).map(t=>X(ISO.ccInfo(t).n)).join(', ')+') : ce CC seul peut ne pas suffire à mettre le composant hors tension.':'aucune autre voie d’alimentation détectée dans les schémas.'),
+   'Rival : '+(rv?X(rv.info.n)+' ('+rv.s.toFixed(0)+' %), '+why+'.':'aucun autre candidat sérieux.'),
+   'Réfutation — ce choix serait faux si : '+ref.map(X).join(' ; ')+'.',
+   'Comparaison avec les cas précédents : '+cm].map(s=>'<li>'+s+'</li>').join('')+'</ol>';
+  if(!ok)h+='<h3>Pour dépasser 80 %</h3><ol style="margin:4px 0 0 18px;padding:0">'+defs.slice(0,4).map(([k,v])=>'<li>'+X(ACT[k])+' <span class="mut">(+'+v.toFixed(0)+' points possibles)</span></li>').join('')+'</ol>';
+  h+='<h3>Autres candidats</h3><div class="tw"><table><tr><th>CC</th><th>Armoire</th><th>Fiabilité</th><th>Série</th><th>Accord</th><th></th></tr>'+R.slice(0,5).map(r=>'<tr><td><b>'+X(r.info.n)+'</b><br><span class="mut">'+X(r.cc)+'</span></td><td>'+X(r.info.l)+'</td><td><b>'+r.s.toFixed(0)+' %</b></td><td>'+pc(r.c.serie)+'</td><td>'+r.ms.join('')+'</td><td>'+(sel.has(r.cc)?'<span class="ok">coché</span>':'')+'</td></tr>').join('')+'</table></div>';
+  h+='<div class="mut" style="font-size:12px;margin-top:6px">Le pourcentage est un score de preuves calculé sur les schémas (série, sens, unicité, accord des méthodes), pas un taux d’exactitude mesuré. Il ne remplace pas la procédure de consignation approuvée.</div>';
+  box.innerHTML=h;const t=$('#vrt');if(t)t.onclick=()=>{S.dosSel=new Set([top.cc]);dosApply();dosTab($('#pane'))}}
+window.VERDICT={render,last:null};
+})();
+
+</script>
 <script>
 /* ===== CERVEAU FTM : mémoire persistante (IndexedDB), apprentissage sur FTM + photos d'armoires, raisonnement tracé ===== */
 (function(){
@@ -954,8 +1055,8 @@ function think(m){const T=S.title||'',loc=(m.A&&m.A.armoire)||(m.comp&&D.dev[m.c
   o.push(sims.length?'Cas similaires — '+sims.map(x=>(x.c.file||'cas')+' ('+Math.round(x.s*100)+' % → '+(x.c.ccNames||[]).join(' + ')+')').join(' ; ')+'.':'Cas similaires — aucun parmi '+vc.length+' cas validés : situation nouvelle pour moi.');
   const ph=B.photos.filter(p=>p.loc===loc);if(loc)o.push('Photos — '+ph.length+' photo(s) mémorisée(s) pour l’armoire '+loc+(ph.length?' ; CC déjà repérés : '+[...new Set(ph.flatMap(p=>p.marks.map(x=>x.label)))].join(', '):'')+'.');
   const nt=notesFor([loc,m.comp,m.sys],t);if(nt.length)o.push('Explications retenues — '+nt.slice(0,3).map(n=>'« '+n.text.slice(0,140)+' »').join(' ; '));
-  const sg=suggest(T,m.comp,loc);o.push(sg.length?'Hypothèse — '+sg.slice(0,3).map(x=>ISO.ccInfo(x.t).n+' ('+Math.round(x.p*100)+' %)').join(' ; ')+'.':'Hypothèse — pas assez d’expérience : je m’appuie uniquement sur le tracé des schémas.');
-  const base=S.dosBase||[];if(sg.length&&base.length){const ok=base.includes(sg[0].t);o.push(ok?'Confrontation — mon expérience confirme le CC du tracé.':'Confrontation — divergence : le tracé donne '+base.map(t=>ISO.ccInfo(t).n).join(' + ')+', mon expérience '+ISO.ccInfo(sg[0].t).n+' : vérifier sur le folio.')}
+  const sg=suggest(T,m.comp,loc);o.push(sg.length?'Comparaison — '+sg.slice(0,3).map(x=>ISO.ccInfo(x.t).n+' ('+Math.round(x.p*100)+' %)').join(' ; ')+'.':'Comparaison — pas assez d’expérience : le choix repose uniquement sur le tracé des schémas.');
+  const base=S.dosBase||[];if(sg.length&&base.length){const ok=base.includes(sg[0].t);o.push(ok?'Confrontation — les cas précédents concordent avec le tracé (information seulement).':'Confrontation — divergence : le tracé donne '+base.map(t=>ISO.ccInfo(t).n).join(' + ')+', les cas précédents '+ISO.ccInfo(sg[0].t).n+' : le choix reste celui du tracé, à vérifier sur le folio.')}
   const a=acc(loc);if(a.n)o.push('Fiabilité apprise — mes propositions automatiques ont été confirmées '+a.k+'/'+a.n+' fois'+(loc?' pour '+loc:'')+'.');
   o.push('Apprentissage — à la validation je retiens : CC retenus, corrections par rapport à ma proposition, armoire, photo repérée et ce raisonnement.');return{steps:o,sg,loc}}
 /* ---------- enregistrement ---------- */
@@ -994,7 +1095,7 @@ function answerMem(q){const n=NORM(q),o=[],t=tk(q);
   return o.join('\n\n')}
 function ask(){const q=$('#fq').value,r=FTMCore.ask(q);let a=r.text.replace(/(Autres alimentations \/ CC possibles : |Composant\(s\) concerné\(s\) : )(.*)/,(m,h,b)=>h+'\n• '+b.split(' ; ').join('\n• '));const mm=answerMem(q);
   let h='<div class="'+(r.ok?'':'warn')+'">'+X(a)+'</div>'+(mm?'<div class="note" style="border-color:var(--ac)"><b>🧠 Mémoire</b><br>'+X(mm)+'</div>':'');
-  h+='<div class="mut" style="font-size:12px;margin-top:6px">Réponse utile ? <button class="s" data-fb="oui">👍</button> <button class="s" data-fb="non">👎 corriger</button></div><div id="fbx"></div>';$('#fa').innerHTML=h;
+  h+='<div class="mut" style="font-size:12px;margin-top:6px">Réponse utile ? <button class="s" data-fb="oui">👍</button> <button class="s" data-fb="non">👎 corriger</button></div><div id="fbx"></div>';{const vd=window.VERDICT&&VERDICT.last;if(vd&&S.title&&/disjoncteur|declench|\bcc\b|fiab|confiance|pourquoi|why/.test(NORM(q)))h+='<div class="note" style="border-color:var(--'+(vd.ok?'ok':'err')+')"><b>Fiabilité du CC le plus fiable</b> : '+X(vd.top.info.n)+' — '+vd.top.s.toFixed(0)+' % ('+(vd.ok?'≥ 80 %':'< 80 % : à vérifier')+')</div>';}$('#fa').innerHTML=h;
   const e={id:'q'+Date.now(),date:today(),q,a:(mm?mm+' | ':'')+a.slice(0,400),file:S.fname||''};B.qa.push(e);if(B.qa.length>300)B.qa.shift();save();
   $('#fa').querySelectorAll('[data-fb]').forEach(b=>b.onclick=()=>{e.fb=b.dataset.fb;if(e.fb==='oui'){$('#fbx').textContent='Noté : je garde cette réponse comme bonne.';save();return}
     $('#fbx').innerHTML='<div class="row" style="margin-top:6px"><div><input id="fbt" placeholder="Quelle est la bonne réponse / explication ?"></div><div style="flex:0 0 auto"><button id="fbs">Mémoriser</button></div></div>';
@@ -1030,10 +1131,10 @@ function download(){const c=document.documentElement.cloneNode(true);['res','tab
 function redraw(){const b=$('#brainMain');if(b&&!(b.contains(document.activeElement)&&document.activeElement.tagName==='INPUT')){b.innerHTML=mainHtml();bindMain(b)}}
 /* onglet dossier : carte raisonnement */
 function mount(p,m){const box=$('#brn');if(!box)return;const r=learn(m)||think(m);save();
-  box.innerHTML='<h2>8 · Cerveau — ce dont je me souviens et comment je raisonne</h2><ol style="margin:4px 0 0 18px;padding:0">'+r.steps.map(s=>'<li>'+X(s)+'</li>').join('')+'</ol>'+
-  (r.sg.length?'<h3>Propositions issues de l’expérience</h3><div class="tw"><table><tr><th>CC</th><th>Confiance</th><th>Pourquoi (un motif par ligne)</th><th></th></tr>'+r.sg.map(x=>'<tr><td><b>'+X(ISO.ccInfo(x.t).n)+'</b><br><span class="mut">'+X(ISO.ccInfo(x.t).l)+'</span></td><td>'+Math.round(x.p*100)+' %</td><td class="mut">'+x.why.slice(0,3).map(X).join('<br>')+'</td><td>'+((S.dosSel&&S.dosSel.has(x.t))?'<span class="ok">retenu</span>':'<button class="s bap" data-t="'+X(x.t)+'">Appliquer</button>')+'</td></tr>').join('')+'</table></div>':'')+
+  box.innerHTML='<h2>8 · Cerveau — comparaison avec les cas précédents <span class="mut" style="font-weight:400;font-size:13px">(information : ils ne décident jamais du CC)</span></h2><ol style="margin:4px 0 0 18px;padding:0">'+r.steps.map(s=>'<li>'+X(s)+'</li>').join('')+'</ol>'+
+  (r.sg.length?'<h3>Ce que les cas précédents indiquent (sans effet sur le choix)</h3><div class="tw"><table><tr><th>CC</th><th>Confiance</th><th>Pourquoi (un motif par ligne)</th><th></th></tr>'+r.sg.map(x=>'<tr><td><b>'+X(ISO.ccInfo(x.t).n)+'</b><br><span class="mut">'+X(ISO.ccInfo(x.t).l)+'</span></td><td>'+Math.round(x.p*100)+' %</td><td class="mut">'+x.why.slice(0,3).map(X).join('<br>')+'</td><td>'+((S.dosSel&&S.dosSel.has(x.t))?'<span class="ok">= CC retenu</span>':'<span class="warn">≠ CC retenu : à comparer</span>')+'</td></tr>').join('')+'</table></div>':'')+
   '<div class="row" style="margin-top:10px"><div><label>Ajouter une explication à retenir (liée à '+X(r.loc||m.comp||'cette FTM')+')</label><input id="bnt" placeholder="ex. Pour ce type de ventilateur, ouvrir aussi le CC de commande…"></div><div style="flex:0 0 auto"><button class="s" id="bns">Mémoriser</button></div></div>';
-  box.querySelectorAll('.bap').forEach(b=>b.onclick=()=>{S.dosSel.add(b.dataset.t);dosApply();dosTab($('#pane'))});
+  
   $('#bns').onclick=()=>{const v=$('#bnt').value.trim();if(!v)return;B.notes.push({id:'n'+Date.now(),date:today(),text:v,keys:[r.loc,m.comp,m.sys].filter(Boolean),src:S.fname||''});save();$('#bnt').value='';$('#bnt').placeholder='Mémorisé ✔'}}
 window.BRAIN={suggest,validated,mount,dump,autoPhoto,B};
 /* branchements */
