@@ -37,7 +37,11 @@ h2{font-size:16px;margin:2px 0 8px}h3{font-size:14px;margin:14px 0 6px}
 <div id="res" hidden>
 <div class="tabs" id="tabs"></div><div id="pane"></div></div>
 <div class="card" id="srch"><h2>Recherche directe dans les schémas</h2><div class="row"><div><label>Repère (ex. 52RV20, 52Q54) ou nom (ex. CC(ALI-SE))</label><input id="q" placeholder="52RV20"></div><div style="flex:0 0 auto"><button id="qb">Tracer</button></div></div><div id="qout"></div></div>
-<details class="card" id="lai"><summary><b>Agent IA hors ligne (modèle local)</b></summary>
+<div class="card" id="fqc"><h2>Assistant FTM-Core <span class="mut" style="font-weight:400;font-size:13px">(modèle fermé, hors ligne — uniquement cette FTM)</span></h2>
+<div class="row"><div><label>Question sur la FTM chargée ou un repère (ex. « Quel disjoncteur déclencher ? », « Pourquoi ? », 52RV20)</label><input id="fq" placeholder="Quel disjoncteur déclencher ?" dir="auto"></div><div style="flex:0 0 auto"><button id="fqb">Demander</button></div></div>
+<div id="fa" style="margin-top:8px" dir="auto"></div></div>
+<details class="card" id="lai"><summary><b>Options avancées : LLM externe (facultatif)</b> <span class="mut">— FTM-Core suffit hors ligne</span></summary>
+<label style="margin-top:10px;display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="lllm" style="width:auto"> Utiliser un LLM (claude.ai si ouvert dedans, sinon serveur Ollama local) à la place de FTM-Core</label>
 <div class="row" style="margin-top:10px"><div><label>Serveur local (Ollama)</label><input id="lurl" placeholder="http://localhost:11434"></div><div><label>Modèle (avec appel d’outils)</label><input id="lmod" placeholder="qwen2.5:7b"></div><div style="flex:0 0 auto"><button id="ltest">Enregistrer et tester</button></div></div>
 <div class="mut" id="lst" style="margin-top:8px;font-size:13px"></div></details>
 <p class="mut" style="font-size:12px">Analyse documentaire : l’identification d’un disjoncteur n’établit pas à elle seule un périmètre d’isolement sûr. Toute intervention suit la procédure de consignation approuvée (toutes sources, VAT par personnel habilité).</p>
@@ -342,7 +346,13 @@ ${ss}
 FTM :
 ${S.title.slice(0,5000)}
 Termine par UN bloc JSON (et rien après) de la forme : {"langue":"fr|ar|en","systeme":"","fonction":"","armoire":"","composants":[{"tag":"","nom":"","pourquoi":""}],"cc":[{"tag":"","nom":"","role":""}],"autres_alimentations":[""],"confiance":"élevée|moyenne|faible","raisonnement":[""],"alertes":[""],"ecartes":[{"tag":"","raison":""}]}`}
-async function runAgent(){const box=$('#aib');if(!box)return;let sm=null;try{sm=window.claude&&await claude.use('sample')}catch(e){}
+function useLLM(){try{return localStorage.getItem('ftm_use_llm')==='1'}catch(e){return false}}
+function applyAI(j){S.ai=j;const ccs=(j.cc||[]).filter(c=>D.dev[String(c.tag).replace(/^-/,'')]).map(c=>{const t=String(c.tag).replace(/^-/,'');return{label:D.dev[t][0],t,i:E.info(t),d:0}});
+ if(ccs.length){S.prim=ccs;S.photo=null;S.marks=[];const f=findPhoto(ccs[0].label);if(f){S.photo={key:f.k,img:null,auto:true};S.marks=[{x:f.x,y:f.y}]}}
+ S.aiBad=(j.cc||[]).filter(c=>!D.dev[String(c.tag).replace(/^-/,'')]).map(c=>c.tag);renderTab('conc')}
+async function runAgent(){const box=$('#aib');if(!box)return;
+ if(!useLLM()){try{applyAI(FTMCore.analyze(S.title,{}))}catch(e){box.innerHTML='<div class="note">Modèle FTM-Core : erreur ('+esc(e&&e.message||e)+') — conclusion du moteur local ci-dessous.</div>'}return}
+ let sm=null;try{sm=window.claude&&await claude.use('sample')}catch(e){}
  if(!sm)sm=await localSampler();
  if(!sm){box.innerHTML='<div class="note">Aucun modèle IA joignable (ni claude.ai, ni serveur local). Pour l’agent hors ligne : installer Ollama, lancer « ollama pull qwen2.5:7b », puis voir le cadre « Agent IA hors ligne » en bas de page. Conclusion du moteur local ci-dessous.</div>';return}
  box.innerHTML='<div class="mut">Analyse approfondie par l’IA en cours…</div><pre class="mut" id="aip" style="white-space:pre-wrap;font-size:12px;max-height:160px;overflow:auto"></pre>';
@@ -353,7 +363,7 @@ async function runAgent(){const box=$('#aib');if(!box)return;let sm=null;try{sm=
   S.aiBad=(j.cc||[]).filter(c=>!D.dev[String(c.tag).replace(/^-/,'')]).map(c=>c.tag);renderTab('conc')}
  catch(e){box.innerHTML='<div class="note">Analyse IA indisponible ('+esc(e&&(e.message||e.code)||e)+') — conclusion du moteur local.</div>'}}
 function aiCard(){const j=S.ai;if(!j)return'<div id="aib"></div>';const cc=(j.cc||[]).filter(c=>D.dev[String(c.tag).replace(/^-/,'')]).map(c=>'<b>'+esc(c.nom||c.tag)+'</b> ('+esc(c.tag)+') — '+esc(c.role||'')).join('<br>'),loc=S.concl.top&&(j.cc||[]).some(c=>String(c.tag).replace(/^-/,'')===S.concl.top.tag);
- return '<div class="card" style="border-color:var(--ac)"><h2>Conclusion de l’agent IA</h2><div style="font-size:16px">Système : <b>'+esc(j.systeme)+'</b> · '+esc(j.fonction||'')+' · armoire <b>'+esc(j.armoire)+'</b><br>Composant(s) : '+(j.composants||[]).map(c=>'<b>'+esc(c.tag)+'</b> '+esc(c.nom||'')).join(', ')+'<br>CC : '+cc+'<br><span class="mut">Confiance : '+esc(j.confiance)+' · moteur local : '+(loc?'<span class="ok">concordant</span>':'<span class="warn">différent — comparer ci-dessous</span>')+'</span></div><h3>Raisonnement</h3><ul>'+(j.raisonnement||[]).map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>'+((j.autres_alimentations||[]).length?'<h3>Autres alimentations</h3><ul>'+j.autres_alimentations.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'')+((j.alertes||[]).length?'<div class="note">'+j.alertes.map(esc).join('<br>')+'</div>':'')+((j.ecartes||[]).length?'<h3>Écartés</h3><div class="mut">'+j.ecartes.map(x=>esc(x.tag)+' : '+esc(x.raison)).join('<br>')+'</div>':'')+(S.aiBad&&S.aiBad.length?'<div class="note err">Repères cités par l’IA absents des schémas (ignorés) : '+esc(S.aiBad.join(', '))+'</div>':'')+'</div><div id="aib"></div>'}
+ return '<div class="card" style="border-color:var(--ac)"><h2>'+esc(j.source||'Conclusion de l’agent IA')+'</h2><div style="font-size:16px">Système : <b>'+esc(j.systeme)+'</b> · '+esc(j.fonction||'')+' · armoire <b>'+esc(j.armoire)+'</b><br>Composant(s) : '+(j.composants||[]).map(c=>'<b>'+esc(c.tag)+'</b> '+esc(c.nom||'')).join(', ')+'<br>CC : '+cc+'<br><span class="mut">Confiance : '+esc(j.confiance)+' · moteur local : '+(loc?'<span class="ok">concordant</span>':'<span class="warn">différent — comparer ci-dessous</span>')+'</span></div><h3>Raisonnement</h3><ul>'+(j.raisonnement||[]).map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>'+((j.autres_alimentations||[]).length?'<h3>Autres alimentations</h3><ul>'+j.autres_alimentations.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'')+((j.alertes||[]).length?'<div class="note">'+j.alertes.map(esc).join('<br>')+'</div>':'')+((j.ecartes||[]).length?'<h3>Écartés</h3><div class="mut">'+j.ecartes.map(x=>esc(x.tag)+' : '+esc(x.raison)).join('<br>')+'</div>':'')+(S.aiBad&&S.aiBad.length?'<div class="note err">Repères cités par l’IA absents des schémas (ignorés) : '+esc(S.aiBad.join(', '))+'</div>':'')+'</div><div id="aib"></div>'}
 function conclTab(p){const c=S.concl,t=c.top,sy=c.top?c.top.i.ref.split('/')[0]:'';
  const kb=KBW(c);p.innerHTML=(S.ai?aiCard():'<div id="aib"></div>')+'<div class="card"><h2>Conclusion du moteur local (contrôle croisé)</h2>'+(t?'<div style="font-size:16px">Système : <b>'+esc(sy)+'</b> · armoire <b>'+esc(t.i.loc)+'</b><br>CC à déclencher : <b>'+esc(t.label)+'</b> ('+esc(t.tag)+') — '+esc(t.i.desc)+'<br><span class="mut">Folio '+esc(t.i.ref)+' · PDF p.'+t.i.page+' · confiance : '+esc(c.conf)+'</span></div><h3>Raisonnement</h3><ul>'+t.why.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul>'+kb+
   '<h3>Analyse</h3><div class="mut">Armoire(s) détectée(s) dans la FTM : '+esc(c.cab.join(', ')||'aucune')+' · famille : '+esc(c.cls||'?')+' · '+c.ncand+' composants candidats tracés sur les schémas.</div>'+
@@ -427,4 +437,155 @@ async function localSampler(){
    const ok=names.some(n=>n===m||(!m.includes(':')&&n.split(':')[0]===m));
    o.innerHTML=ok?'<span class="ok">Serveur joignable, modèle « '+esc(m)+' » disponible.</span>':'<span class="warn">Serveur joignable mais modèle absent. Lancer : ollama pull '+esc(m)+'<br>Disponibles : '+esc(names.join(', ')||'aucun')+'</span>'}
   catch(e){o.innerHTML='<span class="err">Serveur injoignable. Lancer Ollama avec : OLLAMA_ORIGINS=* ollama serve</span>'}}})();
+
+/* ===== FTM-Core : modèle fermé, hors ligne, limité à cette FTM et aux schémas HSD / LCC intégrés ===== */
+function makeFTMCore(D,E,getS,NORM,expandQ){
+ const TOK=s=>NORM(s).split(/[^a-z0-9]+/).filter(w=>w.length>2);
+ const feats=s=>{const f=[];for(const w of TOK(s)){f.push('w:'+w);for(let i=0;i+3<=w.length;i++)f.push('c:'+w.slice(i,i+3))}return f};
+ const sysOf=d=>String(d[3]||'').split('/')[0];
+ /* classifieur bayésien entraîné au chargement sur les 1346 appareils (désignation + description) */
+ function trainNB(labelOf,skip){const cnt=new Map(),tot=new Map(),prior=new Map(),V=new Set();
+  for(const [tag,d] of Object.entries(D.dev)){if(skip&&skip.has(tag))continue;const y=labelOf(d);if(!y)continue;prior.set(y,(prior.get(y)||0)+1);
+   const c=cnt.get(y)||cnt.set(y,new Map()).get(y);for(const f of feats(d[0]+' '+d[1])){c.set(f,(c.get(f)||0)+1);tot.set(y,(tot.get(y)||0)+1);V.add(f)}}
+  const N=[...prior.values()].reduce((a,b)=>a+b,0),nv=V.size||1;
+  return txt=>{const fs=feats(txt);if(!fs.length)return[];const out=[];
+   for(const [y,p] of prior){const c=cnt.get(y),t=tot.get(y);let lp=Math.log(p/N);for(const f of fs)lp+=Math.log(((c.get(f)||0)+.1)/(t+.1*nv));out.push([y,lp/fs.length*6])}
+   out.sort((a,b)=>b[1]-a[1]);const m=out[0][1];let z=0;out.forEach(o=>z+=Math.exp(o[1]-m));return out.map(o=>[o[0],Math.exp(o[1]-m)/z])}}
+ let nbSys=trainNB(sysOf),nbLoc=trainNB(d=>d[2]);
+ const lang=t=>/[\u0600-\u06FF]/.test(t)?'ar':(/\b(the|replace|remove|install|check|breaker|cabinet|of|and|with|where|which)\b/i.test(t)&&!/\b(le|la|les|du|des|remplacer|deposer|déposer|armoire|de|quel|quelle)\b/i.test(t)?'en':'fr');
+ const short=(s,n)=>{s=String(s||'');return s.length>n?s.slice(0,n)+'…':s};
+ const CLS=[['diode',/^\d{2}RV/,'diode'],['relais',/^\d{2}K/,'relais'],['contacteur',/^\d{2}K/,'contacteur'],['disjoncteur|coupe.?circuit',/^\d{2}Q/,'cc'],['fusible',/^\d{2}F/,'fusible'],['resistance',/^\d{2}R/,'resistance'],['chargeur|convertisseur',/^\d{2}T/,'chargeur']];
+ const LOCS=[...new Set(Object.values(D.dev).map(d=>d[2]).filter(Boolean))];
+ function analyze(txt,opt){opt=opt||{};
+  const T=NORM(expandQ(txt)).replace(/\s+/g,' '),L=lang(txt),R=[],alerts=[];
+  const cab=LOCS.filter(l=>new RegExp('(^|[^a-z0-9])'+NORM(l)+'([^a-z0-9]|$)').test(T));
+  const cl=CLS.find(([k])=>new RegExp(k).test(T));
+  const loc=cab[0]||null;
+  R.push('Langue détectée : '+({fr:'français',en:'anglais',ar:'arabe'}[L])+' ; armoire(s) citée(s) : '+(cab.join(', ')||'aucune')+' ; famille d’appareil : '+(cl?cl[0].split('|')[0]:'non précisée')+'.');
+  /* 1 : classement des composants par ressemblance avec le texte de la FTM */
+  let hits=E.search(txt,{loc:loc||undefined,kind:cl?cl[2]:undefined,limit:10});
+  if(!hits.length&&loc)hits=E.search(txt,{kind:cl?cl[2]:undefined,limit:10});
+  if(!hits.length&&cl)hits=E.search(txt,{limit:10});
+  const best=hits[0],second=hits[1];
+  const dominant=!!best&&best.score>=6&&(!second||best.score>=1.4*second.score);
+  const focus=!best?[]:(best.score>=6?hits.filter(h=>h.score>=.8*best.score).slice(0,4):hits.slice(0,6));
+  if(best)R.push('Composant le plus proche : '+best.tag+' '+best.name+' (score '+best.score+')'+(dominant?' — nettement devant les autres':' — plusieurs candidats proches')+'.');
+  /* 2 : traçage sur les schémas des composants retenus -> CC en série (jamais inventés) */
+  const M=new Map();let amb=0,dead=0,bus=0,unk=0;const altSeen=new Set(),alt=[];
+  for(const f of focus){const tr=E.trace(f.tag),terms=cl&&cl[0]==='diode'&&tr.some(x=>x.term==='A')?tr.filter(x=>x.term==='A'):tr;
+   for(const x of tr){amb+=x.amb.length;dead+=x.dead.length}
+   for(const x of terms)for(const ff of x.found){
+    if(ff.k==='CC'&&ff.dir==='bus')bus++;if(ff.k==='CC'&&ff.dir==='unk')unk++;
+    if(ff.k==='CC'&&ff.dir==='feed'&&ff.d===0){const m=M.get(ff.t)||{tag:ff.t,label:ff.label,i:ff.i,feeds:new Set(),sc:0,why:[]};m.feeds.add(f.tag);m.sc+=f.score/(best?best.score:1);M.set(ff.t,m)}}
+   for(const x of tr)for(const ff of x.found){if(ff.k==='CC'&&ff.dir==='feed'&&ff.d===0)continue;
+    if(((ff.k==='CC'&&(ff.dir==='feed'||ff.dir==='unk'))||ff.k==='SOURCE')&&!altSeen.has(ff.t)){altSeen.add(ff.t);
+     alt.push({t:ff.t,txt:ff.label+' ('+ff.t+') — '+ff.i.loc+', '+ff.i.ref+(ff.dir==='unk'?' [sens à vérifier]':'')+(ff.path.length?' via '+ff.path.join(' ▸ '):'')})}}}
+  /* 3 : cas validés par le rédacteur (base de connaissances de la page) */
+  const kb=KB.filter(b=>b.k.every(k=>T.includes(k)));
+  for(const b of kb){let m=[...M.values()].find(x=>x.label===b.cc);
+   if(!m){const t=Object.keys(D.dev).find(t=>D.dev[t][0]===b.cc&&/^\d{2}Q/.test(t));if(t)M.set(t,m={tag:t,label:b.cc,i:E.info(t),feeds:new Set(),sc:0,why:[]})}
+   if(m){m.sc+=100;m.why.push('Cas validé : '+b.src)}}
+  const nf=Math.max(1,focus.length);
+  for(const m of M.values()){m.why.push(m.feeds.size+' composant(s) retenu(s) sur '+nf+' alimenté(s) directement par ce CC');
+   if(loc&&m.i.loc===loc){m.sc+=.2;m.why.push('Même armoire que la FTM ('+loc+')')}}
+  const ranked=[...M.values()].sort((a,b)=>b.sc-a.sc),top=ranked[0];
+  /* 4 : système, armoire, fonction (classifieur entraîné + composants retenus) */
+  const sc=new Map(),nb=nbSys(txt);
+  nb.slice(0,6).forEach(([s,p])=>sc.set(s,(sc.get(s)||0)+.3*p));
+  if(focus.length){const w=1/focus.length;focus.forEach(f=>{const s=f.ref.split('/')[0];sc.set(s,(sc.get(s)||0)+.7*w*(best.score>=6?f.score/best.score:.5))})}
+  const sysRank=[...sc.entries()].sort((a,b)=>b[1]-a[1]),systeme=sysRank.length?sysRank[0][0]:'';
+  let systemeK=systeme;
+  if(top&&top.sc>=100&&(!best||best.score<6)){systemeK=top.i.ref.split('/')[0];R.push('Texte sans désignation précise : système et armoire repris du cas validé ('+systemeK+').')}
+  const sy=E.systems()[systemeK],fonction=sy?[...sy.fn].slice(0,3).join(' / '):'';
+  if(systeme&&!(top&&top.sc>=100&&(!best||best.score<6)))R.push('Système retenu : '+systeme+' (composants retenus + classifieur entraîné sur les '+Object.keys(D.dev).length+' appareils).');
+  let armoire=loc||(top&&top.sc>=100&&(!best||best.score<6)?(kb[0]&&kb[0].cab)||'':null);if(!armoire){const lv=new Map();focus.forEach(f=>lv.set(f.loc,(lv.get(f.loc)||0)+f.score));const lb=[...lv.entries()].sort((a,b)=>b[1]-a[1])[0];
+   armoire=lb?lb[0]:(nbLoc(txt)[0]||[''])[0];if(armoire)R.push('Armoire non citée dans la FTM : « '+armoire+' » déduite des composants les plus proches (à confirmer).')}
+  if(top)R.push('CC retenu : '+top.label+' ('+top.tag+') — '+top.why.join(' ; ')+'.');
+  /* 5 : sorties */
+  const weakKB=!!(top&&top.sc>=100&&(!best||best.score<6));
+  const compOut=weakKB?[]:focus.slice(0,4).map(f=>({tag:f.tag,nom:f.name,pourquoi:short(f.desc,110)+' — ressemblance avec le texte (score '+f.score+')'}));
+  const ccOut=top?[{tag:top.tag,nom:top.label,role:top.i.desc+' — '+top.i.loc+', '+top.i.ref}]:[];
+  if(!cab.length&&!weakKB)alerts.push('Aucune armoire citée dans la FTM : la détection repose sur la ressemblance des désignations ; confirmer sur la figure.');
+  if(!best)alerts.push('Aucun composant du texte ne correspond aux désignations des schémas : préciser le type d’appareil et l’armoire dans le titre ou les étapes.');
+  else if(!top)alerts.push(alt.some(a=>/CC|Q\d/.test(a.txt))?'Aucun CC n’est en série directe avec le composant retenu : des CC en amont existent (voir « autres alimentations ») mais leur rôle d’isolement doit être confirmé sur le schéma.':'Aucune alimentation par CC trouvée pour le composant retenu dans les schémas (circuit de commande ou source non protégée par un CC du dessin).');
+  if(!dominant&&best&&!weakKB)alerts.push('Plusieurs composants sont proches du texte ('+focus.slice(0,4).map(f=>f.tag).join(', ')+') : choisir le bon d’après la figure de la FTM ; la conclusion peut changer.');
+  if(amb)alerts.push(amb+' renvoi(s) inter-folios non résolu(s) sur les chemins tracés : vérifier sur le schéma avant de conclure.');
+  if(dead)alerts.push(dead+' ligne(s) sans suite sur les chemins tracés.');
+  if(bus)alerts.push(bus+' CC sur bus partagé ignoré(s) : ce ne sont pas des alimentations spécifiques du composant.');
+  if(unk)alerts.push(unk+' CC de sens inconnu : l’orientation (amont/aval) n’est pas établie par le dessin.');
+  if(top&&top.why.some(w=>/radiateur multi/.test(w)))alerts.push('Radiateur multi-diodes : vérifier que seules des diodes de la ligne concernée sont à isoler.');
+  if(alt.length)alerts.push('D’autres alimentations existent (voir ci-dessus) : la consignation réelle suit la procédure approuvée (toutes sources, VAT par personnel habilité).');
+  alerts.push('Analyse documentaire du modèle FTM-Core : elle ne remplace pas la procédure de consignation approuvée.');
+  const ecartes=ranked.slice(1,5).map(r=>({tag:r.label,raison:'alimente '+r.feeds.size+' composant(s) retenu(s) sur '+nf+' (score '+r.sc.toFixed(2)+' contre '+top.sc.toFixed(2)+') : moins de preuves'}));
+  focus.slice(4).forEach(f=>ecartes.push({tag:f.tag,raison:'composant moins proche du texte (score '+f.score+')'}));
+  let conf='faible';
+  if(top){const kbHit=top.sc>=100,single=ranked.length===1||top.sc>=1.5*(ranked[1]?ranked[1].sc:0);
+   if(kbHit)conf='élevée';else if(dominant&&single&&!amb&&!unk&&cab.length)conf='élevée';else if(single&&(dominant||focus.length<=2))conf='moyenne'}
+  if(conf==='élevée'&&(amb||unk)&&!(top&&top.sc>=100))conf='moyenne';
+  return{source:'Modèle FTM-Core (hors ligne, limité à cette FTM)',langue:L,systeme:systemeK,fonction,armoire:armoire||'',composants:compOut,cc:ccOut,autres_alimentations:alt.slice(0,8).map(a=>a.txt),confiance:conf,raisonnement:R,alertes:alerts,ecartes}}
+ /* ---------- assistant restreint : ne répond qu’à propos de la FTM chargée et des schémas HSD / LCC ---------- */
+ const MSG={
+  fr:{noftm:'Aucune FTM n’est chargée : choisissez d’abord un fichier .xlsm/.xlsx, puis cliquez sur « Analyser ».',
+   refuse:'Je suis un modèle fermé, limité à l’analyse de cette FTM et aux schémas HSD / LCC intégrés. Je ne réponds pas aux autres sujets. Essayez : « Quel disjoncteur déclencher ? », « Pourquoi ? », « Autres alimentations ? », « Durée selon la LCC ? », « Erreurs de rédaction ? », ou un repère comme 52RV20.',
+   cc:(l,t,d,f)=>'Disjoncteur à déclencher : '+l+' ('+t+') — '+d+' — folio '+f+'.',nocc:'Aucun disjoncteur n’a pu être déterminé : l’armoire ou le composant n’apparaît pas assez clairement dans la FTM.',
+   sys:(s,f,a)=>'Système : '+s+(f?' ('+f+')':'')+' ; armoire : '+(a||'non déterminée')+'.',conf:x=>'Confiance : '+x+'.',
+   comp:'Composant(s) concerné(s) : ',alt:'Autres alimentations / CC possibles : ',noalt:'Aucune autre alimentation identifiée dans les schémas.',why:'Raisonnement : ',
+   lcc:(t,x4)=>'LCC : « '+t[0]+' '+t[1]+' » — durée '+t[3]+' h, condition « '+t[5]+' », métier '+t[7]+(x4?' ; FTM : '+x4+' h':'')+'.',nolcc:'Aucune tâche LCC correspondante : vérifier le libellé.',
+   lint:(e,w,i)=>'Contrôle de rédaction : '+e+' erreur(s), '+w+' alerte(s), '+i+' remarque(s). Détail dans l’onglet « Conformité ».',
+   photo:'Photo de l’armoire disponible : ',nophoto:'Aucune photo de la bibliothèque ne repère ce CC.',tag:'Repère '},
+  en:{noftm:'No FTM is loaded: pick an .xlsm/.xlsx file first, then click “Analyser”.',
+   refuse:'I am a closed model limited to this FTM and the embedded HSD / LCC data. I do not answer other topics. Try: “Which breaker to trip?”, “Why?”, “Other supplies?”, “LCC duration?”, “Writing errors?”, or a tag like 52RV20.',
+   cc:(l,t,d,f)=>'Breaker to trip: '+l+' ('+t+') — '+d+' — sheet '+f+'.',nocc:'No breaker could be determined: the cabinet or component is not clear enough in the FTM.',
+   sys:(s,f,a)=>'System: '+s+(f?' ('+f+')':'')+'; cabinet: '+(a||'unknown')+'.',conf:x=>'Confidence: '+x+'.',
+   comp:'Component(s): ',alt:'Other supplies / possible breakers: ',noalt:'No other supply found in the drawings.',why:'Reasoning: ',
+   lcc:(t,x4)=>'LCC: “'+t[0]+' '+t[1]+'” — duration '+t[3]+' h, condition “'+t[5]+'”, trade '+t[7]+(x4?'; FTM: '+x4+' h':'')+'.',nolcc:'No matching LCC task: check the task wording.',
+   lint:(e,w,i)=>'Writing check: '+e+' error(s), '+w+' warning(s), '+i+' note(s). See the “Conformité” tab.',
+   photo:'Cabinet photo available: ',nophoto:'No library photo locates this breaker.',tag:'Tag '},
+  ar:{noftm:'لم يتم تحميل أي FTM: اختر ملف .xlsm/.xlsx ثم اضغط «Analyser».',
+   refuse:'أنا نموذج مغلق مقتصر على تحليل هذه الـFTM وبيانات المخططات HSD وLCC المضمّنة. لا أجيب عن مواضيع أخرى.',
+   cc:(l,t,d,f)=>'القاطع المطلوب فصله: '+l+' ('+t+') — '+d+' — الصفحة '+f+'.',nocc:'تعذّر تحديد القاطع: الخزانة أو المكوّن غير واضح في الـFTM.',
+   sys:(s,f,a)=>'النظام: '+s+(f?' ('+f+')':'')+' ؛ الخزانة: '+(a||'غير محددة')+'.',conf:x=>'الثقة: '+x+'.',
+   comp:'المكوّنات: ',alt:'مصادر تغذية أخرى: ',noalt:'لا توجد مصادر تغذية أخرى في المخططات.',why:'التعليل: ',
+   lcc:(t,x4)=>'LCC: '+t[0]+' '+t[1]+' — المدة '+t[3]+' ساعة'+(x4?' ؛ FTM: '+x4:'')+'.',nolcc:'لا توجد مهمة LCC مطابقة.',
+   lint:(e,w,i)=>'فحص الصياغة: '+e+' أخطاء، '+w+' تنبيهات، '+i+' ملاحظات.',photo:'صورة الخزانة: ',nophoto:'لا توجد صورة تحدد هذا القاطع.',tag:'المرجع '}};
+ const INT=[['help',/\b(aide|help|que sais|what can|capab)|مساعدة/],
+  ['cc',/disjoncteur|coupe.?circuit|breaker|declench|\btrip\b|\bcc\b|قاطع|فصل/],
+  ['why',/pourquoi|\bwhy\b|raison|justif|reasoning|explique|explain|لماذا|تعليل/],
+  ['alt',/autre|alternativ|secours|redondan|other (supply|source)|alimentation|supply|مصدر|بديل/],
+  ['comp',/composant|component|\bdiode|relais|relay|repere|equipement|مكون|ديود|مرحل/],
+  ['sys',/systeme|system|fonction|function|armoire|cabinet|emplacement|location|نظام|خزانة|وظيفة/],
+  ['lcc',/\blcc\b|duree|temps|heure|duration|hours?|metier|article|مدة|وقت/],
+  ['lint',/conform|erreur|lint|regle|guide|error|rules|redaction|writing|صياغة|خطأ/],
+  ['photo',/photo|image|figure|ou se trouve|where is|صورة/],
+  ['conf',/confiance|fiab|certain|confidence|ثقة/]];
+ function ask(q){const S=getS();q=String(q||'').trim();const L=lang(q),M=MSG[L],n=NORM(expandQ(q));
+  if(!q)return{ok:false,text:M.refuse};
+  const tm=q.match(/\b\d{2}[A-Z]{1,3}\d{1,3}\b/i);
+  if(tm&&D.dev[tm[0].toUpperCase()]){const tag=tm[0].toUpperCase(),tr=E.traceSummary(tag),i=E.info(tag),ccs=[];
+   (tr.bornes||[]).forEach(b=>b.cc_alimentant.forEach(c=>{if(!ccs.includes(c.nom))ccs.push(c.nom+' ('+c.tag+', '+c.folio+')')}));
+   return{ok:true,text:M.tag+tag+' — '+i.name+' : '+i.desc+' ('+i.loc+', '+i.ref+'). CC : '+(ccs.slice(0,4).join(' ; ')||'aucun CC alimentant trouvé dans les schémas')+'.'}}
+  const hit=INT.find(([k,r])=>r.test(n)||r.test(NORM(q)));
+  if(!hit)return{ok:false,text:M.refuse};
+  if(hit[0]==='help')return{ok:true,text:M.refuse};
+  const A=S.title?(S.ai&&S.ai.source?S.ai:analyze(S.title,{concl:S.concl})):null;
+  if(!A)return{ok:false,text:M.noftm};
+  switch(hit[0]){
+   case'cc':{const c=A.cc[0];if(!c)return{ok:true,text:M.nocc};const i=E.info(c.tag);return{ok:true,text:M.cc(c.nom,c.tag,i.desc,i.ref)+' '+M.conf(A.confiance)}}
+   case'sys':return{ok:true,text:M.sys(A.systeme,A.fonction,A.armoire)+' '+M.conf(A.confiance)};
+   case'comp':return{ok:true,text:M.comp+A.composants.map(x=>x.tag+' '+x.nom).join(' ; ')};
+   case'alt':return{ok:true,text:A.autres_alimentations.length?M.alt+A.autres_alimentations.join(' ; '):M.noalt};
+   case'why':return{ok:true,text:M.why+A.raisonnement.join(' ')};
+   case'conf':return{ok:true,text:M.conf(A.confiance)+(A.alertes.length?' '+A.alertes[0]:'')};
+   case'lcc':{const t=(S.lccm||[])[0];return{ok:true,text:t?M.lcc(t,S.g('Récapitulatif','X4')):M.nolcc}}
+   case'lint':{const k={err:0,warn:0,info:0};(S.lint||[]).forEach(x=>k[x.sev]++);return{ok:true,text:M.lint(k.err,k.warn,k.info)}}
+   case'photo':{const c=A.cc[0],f=c&&window.findPhoto?findPhoto(c.nom):null;return{ok:true,text:f?M.photo+D.photos[f.k].desc:M.nophoto}}}
+  return{ok:false,text:M.refuse}}
+ function retrain(skip){nbSys=trainNB(sysOf,skip);nbLoc=trainNB(d=>d[2],skip)}
+ return{analyze,ask,retrain,nbSys:t=>nbSys(t),nbLoc:t=>nbLoc(t),lang}}
+
+const FTMCore=makeFTMCore(D,E,()=>S,NORM,expandQ);
+$('#st').textContent+=' · FTM-Core hors ligne';
+$('#fqb').onclick=()=>{const r=FTMCore.ask($('#fq').value);$('#fa').innerHTML='<div class="'+(r.ok?'':'warn')+'">'+esc(r.text)+'</div>'};
+$('#fq').addEventListener('keydown',e=>{if(e.key==='Enter')$('#fqb').click()});
+(function(){const c=$('#lllm');try{c.checked=localStorage.getItem('ftm_use_llm')==='1'}catch(e){}c.onchange=()=>{try{localStorage.setItem('ftm_use_llm',c.checked?'1':'0')}catch(e){}}})();
 </script></body></html>
