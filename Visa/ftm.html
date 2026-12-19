@@ -1018,64 +1018,163 @@ document.getElementById('f').addEventListener('change',()=>{if(document.getEleme
 
 
 <script>
-/* ===== VERDICT : analyse approfondie et fiabilité du CC (seuil 80 %) — les cas précédents ne servent qu'à comparer ===== */
-(function(){
-const $=s=>document.querySelector(s),X=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const W={serie:.24,preuve:.08,compo:.18,couv:.08,armo:.06,accord:.16,texte:.06,alt:.06,propre:.08};
-const LBL={serie:'CC en série directe avec le composant (sens alimentation établi)',preuve:'Solidité des preuves du tracé',compo:'Certitude sur le composant visé',couv:'Tous les composants candidats sont couverts',armo:'Armoire cohérente avec la FTM',accord:'Accord de méthodes indépendantes (A, B, C, D, F, G, H)',texte:'Désignation du CC retrouvée dans le texte de la FTM',alt:'Aucune autre voie d’alimentation',propre:'Tracé sans renvoi non résolu ni sens inconnu'};
-const ACT={serie:'vérifier sur le folio que ce CC est bien en série avec le composant',preuve:'contrôler le tracé sur le folio indiqué',compo:'préciser le repère du composant dans la FTM (ex. 52RV20)',couv:'vérifier que tous les composants de la tâche sont alimentés par ce CC',armo:'confirmer l’armoire sur la figure',accord:'recouper avec la LCC et la désignation du CC',texte:'nommer le CC dans la FTM',alt:'identifier les autres alimentations et ajouter leurs CC',propre:'résoudre les renvois inter-folios signalés'};
-const IND=['A','B','C','D','F','G','H'],trc=new Map();
+/* ===== MOTEURS D'ANALYSE (noyau) : tracé, flot max / coupe minimale, lexical flou, fonction, armoire/photo, LCC ===== */
+(function(G){
+const PAIR={LINE:'LOAD',LOAD:'LINE',LIN1:'LOA1',LOA1:'LIN1',LIN2:'LOA2',LOA2:'LIN2',A:'K',K:'A','1L1':'2T1','2T1':'1L1','3L2':'4T2','4T2':'3L2','5L3':'6T3','6T3':'5L3','13':'14','14':'13','11':'12','12':'11','21':'22','22':'21','53':'54','54':'53','43':'44','44':'43','33':'34','34':'33'};
+const INF=1e9,trc=new Map(),cuts=new Map();let IDF=null;
+const ccInfo=t=>{const d=D.dev[t];return d?{n:d[0],d:d[1],l:d[2],f:d[3]}:{n:t,d:'',l:'',f:''}};
 const tr=c=>{if(!trc.has(c)){let r=[];try{r=E.trace(c)}catch(e){}trc.set(c,r)}return trc.get(c)};
-function ev(cc,m,comps){const main=m.comp||comps[0],loc=(m.A&&m.A.armoire)||(main&&D.dev[main]?D.dev[main][2]:''),info=ISO.ccInfo(cc);
+function solve(g0,comp){const idx=new Map(),E2=[],adj=[];const nid=g=>{if(!idx.has(g)){idx.set(g,idx.size);adj.push([])}return idx.get(g)};
+  const add=(u,v,c,cc)=>{adj[u].push(E2.length);E2.push({u,v,c,f:0,cc});adj[v]=adj[v]||[];adj[v].push(E2.length);E2.push({u:v,v:u,c:0,f:0,cc:null})};
+  const SINK='S',srcs=new Set(),dep=new Map(),via=new Set();let q=[[g0,0]];const seen=new Set([g0]);nid(g0);
+  while(q.length&&idx.size<4000){const [g,d]=q.shift(),G0=E.grp.get(g),u=nid(g);
+    if(g!==g0&&G0.terms.length>60){add(u,SINK,INF,null);srcs.add('rail commun');continue}
+    for(const [t,tm] of G0.terms){if(t===comp)continue;const k=E.kind(t);let up=null,cap=INF,cc=null;
+      if(k==='SOURCE'){add(u,SINK,INF,null);srcs.add(t);continue}
+      if(k==='CC'){if(/^LOA/.test(tm)){up=E.t2g.get(t+'|'+PAIR[tm]);cap=1000+d;cc=t;if(!dep.has(t)||dep.get(t)>d)dep.set(t,d)}}
+      else if(k==='DIODE'){if(tm==='K')up=E.t2g.get(t+'|A')}
+      if(up&&d<12)for(const g2 of up){if(g2===g)continue;const v2=nid(g2);add(u,v2,cap,cc);if(cc||via.has(u))via.add(v2);if(!seen.has(g2)){seen.add(g2);q.push([g2,d+1])}}}}
+  {const od=new Array(idx.size).fill(0);E2.forEach((e,i)=>{if(i%2===0&&e.u<od.length)od[e.u]++});for(const v of via)if(!od[v])add(v,SINK,INF,null)}
+  const T=idx.size;adj[T]=adj[T]||[];E2.forEach(e=>{if(e.v===SINK)e.v=T;if(e.u===SINK)e.u=T});
+  adj.forEach(a=>a.length=0);E2.forEach((e,i)=>adj[e.u].push(i));
+  const reach=rm=>{const s=new Set([0]),st=[0];while(st.length){const u=st.pop();for(const i of adj[u]){const e=E2[i];if(i%2||(e.cc&&rm.has(e.cc)))continue;if(!s.has(e.v)){s.add(e.v);st.push(e.v)}}}return s.has(T)};
+  const ccs=[...new Set(E2.filter(e=>e.cc).map(e=>e.cc))];
+  if(!reach(new Set()))return null;
+  const alone=ccs.filter(c=>!reach(new Set([c])));let flow=0;
+  for(let it=0;it<600&&flow<INF;it++){const par=new Array(T+1).fill(-1),vis=new Set([0]),qq=[0];
+    while(qq.length&&!vis.has(T)){const u=qq.shift();for(const i of adj[u]){const e=E2[i];if(e.c-e.f>0&&!vis.has(e.v)){vis.add(e.v);par[e.v]=i;qq.push(e.v)}}}
+    if(!vis.has(T))break;let b=INF,v=T;while(v!==0){b=Math.min(b,E2[par[v]].c-E2[par[v]].f);v=E2[par[v]].u}v=T;while(v!==0){const i=par[v];E2[i].f+=b;E2[i^1].f-=b;v=E2[i].u}flow+=b}
+  let cut=[];if(flow<INF){const vis=new Set([0]),qq=[0];while(qq.length){const u=qq.shift();for(const i of adj[u]){const e=E2[i];if(e.c-e.f>0&&!vis.has(e.v)){vis.add(e.v);qq.push(e.v)}}}
+    cut=[...new Set(E2.filter((e,i)=>i%2===0&&e.cc&&vis.has(e.u)&&!vis.has(e.v)).map(e=>e.cc))]}
+  return{g0,flow,unc:flow>=INF,ccs,alone,cut,srcs:[...srcs],dep,w:[...dep.values()].some(d=>d===0)?1:.5}}
+function cutOf(comp){if(cuts.has(comp))return cuts.get(comp);const gs=[],dio=E.kind(comp)==='DIODE';
+  for(const k of E.t2g.keys()){const i=k.indexOf('|');if(k.slice(0,i)!==comp||(dio&&k.slice(i+1)!=='A'))continue;for(const g of E.t2g.get(k))if(E.grp.get(g).terms.length<=60&&!gs.includes(g))gs.push(g)}
+  const res=gs.map(g=>{try{return solve(g,comp)}catch(e){return null}}).filter(r=>r&&r.ccs.length);const min=new Set();res.forEach(r=>r.cut.forEach(c=>min.add(c)));
+  const out={res,min:[...min],n:res.length};cuts.set(comp,out);return out}
+const tk=s=>[...new Set(NORM(s||'').split(/[^a-z0-9]+/).filter(w=>w.length>3))];
+function lev1(a,b){if(a===b)return true;if(Math.abs(a.length-b.length)>1||Math.min(a.length,b.length)<5)return false;let i=0;while(i<a.length&&a[i]===b[i])i++;const x=a.slice(i),y=b.slice(i);return x.slice(1)===y||x===y.slice(1)||x.slice(1)===y.slice(1)}
+function lex(cc,text){if(!IDF){IDF=new Map();let n=0;for(const [t,d] of Object.entries(D.dev)){if(!/^\d{2}Q/.test(t)||!/coupe|disjoncteur/i.test(d[1]))continue;n++;tk(d[0]+' '+d[1]).forEach(w=>IDF.set(w,(IDF.get(w)||0)+1))}IDF.N=n}
+  const i=ccInfo(cc),ft=tk(typeof expandQ==='function'?expandQ(text):text),ct=tk(i.n+' '+i.d);if(!ct.length)return 0;let a=0,b=0;
+  ct.forEach(w=>{const idf=Math.log((IDF.N+1)/(1+(IDF.get(w)||0)))+.2;b+=idf;if(ft.some(x=>x===w||lev1(x,w)))a+=idf});let s=b?a/b:0;if(NORM(text||'').includes(NORM(i.n))&&NORM(i.n).length>=5)s=Math.max(s,1);return Math.min(1,s)}
+const W={serie:.20,iso:.20,preuve:.07,compo:.17,couv:.07,armo:.05,accord:.14,alt:.04,propre:.06};
+function ev(cc,m,comps,text){const main=m.comp||comps[0],cl=main&&D.dev[main]?D.dev[main][2]:'',loc=(m.A&&m.A.armoire)||cl,info=ccInfo(cc);
   const items=c=>tr(c).flatMap(x=>x.found.filter(f=>f.k==='CC'&&f.t===cc).map(f=>Object.assign({},f,{wire:x.wire.join(', '),term:x.term})));
   const mi=main?items(main):[],direct=mi.find(f=>f.d===0&&f.dir==='feed'),far=mi.find(f=>f.dir==='feed'),unk=mi.find(f=>f.dir==='unk'),best=direct||far||unk||mi[0]||null,c={};
-  c.serie=direct?1:far?.55:unk?.3:mi.length?.05:0;
-  c.preuve=best?Math.min(1,.45+.18*(best.evd||[]).length):0;
-  const cf={'élevée':1,'moyenne':.65,'faible':.3}[m.A&&m.A.confiance],cited=main&&new RegExp('(^|[^0-9A-Z])'+main+'([^0-9A-Z]|$)','i').test(S.title||'');
-  c.compo=cited?1:(cf!=null?cf:(comps.length===1?.7:.4));
+  c.serie=direct?1:far?.55:unk?.3:mi.length?.05:0;c.preuve=best?Math.min(1,.5+.17*(best.evd||[]).length):0;
+  const cf={'élevée':1,'moyenne':.65,'faible':.3}[m.A&&m.A.confiance],cited=main&&new RegExp('(^|[^0-9A-Z])'+main+'([^0-9A-Z]|$)','i').test(text||'');
+  c.compo=cited?1:(cf!=null?cf:(comps.length===1?.7:.45));
   c.couv=comps.length?comps.filter(x=>items(x).some(f=>f.dir==='feed'&&f.d===0)).length/comps.length:0;
-  c.armo=!loc?.5:(info.l===loc?1:.35);
-  const cn=(S.cons||[]).find(e=>e.t===cc),ms=cn?[...cn.methods.keys()].filter(k=>IND.includes(k)):[];
-  c.accord=Math.min(1,ms.length/4);c.texte=ms.includes('C')||ms.includes('D')?1:0;
-  const oth=new Set();if(main)tr(main).forEach(x=>x.found.forEach(f=>{if((f.k==='CC'&&f.t!==cc&&f.dir==='feed'&&f.d<=2)||(f.k==='SOURCE'&&f.d<=2))oth.add(f.t)}));
-  c.alt=Math.max(0,1-.25*oth.size);
+  c.armo=!loc?.6:(info.l===loc?1:.65);
+  const ct=main?cutOf(main):{res:[],min:[],n:0},inMin=ct.min.includes(cc),wsum=ct.res.reduce((a,r)=>a+r.w,0);
+  const al=wsum?ct.res.filter(r=>r.alone.includes(cc)).reduce((a,r)=>a+r.w,0)/wsum:0;c.iso=al>0?al:(inMin?.75:0);
+  const par=inMin&&!al?ct.min.filter(x=>x!==cc):ct.min.filter(x=>x!==cc&&!ct.res.some(r=>r.alone.includes(x)&&r.alone.includes(cc)));
+  c.alt=ct.n?(inMin&&!al?1:Math.max(0,1-.34*par.length)):.6;
+  c.texte=lex(cc,text);const R=m.R;c.fonc=R?(R.own&&R.own.includes(cc)?1:(()=>{const a=(R.up||[]).find(x=>x[0]===cc);return a&&a[1]&&a[1].seeds?Math.min(1,a[1].seeds.size/Math.max(1,(R.loads||[]).length)):0})()):0;
   const tt=main?tr(main):[],amb=tt.reduce((a,x)=>a+x.amb.length,0),dead=tt.reduce((a,x)=>a+x.dead.length,0),nu=tt.reduce((a,x)=>a+x.found.filter(f=>f.k==='CC'&&f.dir==='unk').length,0);
   c.propre=Math.max(0,1-.12*amb-.04*nu-.03*dead);
-  let s=0;for(const k in W)s+=W[k]*c[k];s*=100;const caps=[];
-  if(c.serie===0){s=Math.min(s,40);caps.push('aucun tracé entre ce CC et le composant : plafonné à 40 %')}else if(c.serie<1){s=Math.min(s,70);caps.push('CC non en série directe : plafonné à 70 %')}
-  return{cc,info,s,c,best,others:[...oth],ms,caps,loc,main,amb,nu}}
-const pc=x=>Math.round(x*100)+' %';
-function render(p,m){const box=$('#vrd');if(!box)return;trc.clear();
-  const comps=(m.comps||[]).map(c=>c.tag).slice(0,4);if(m.comp&&!comps.includes(m.comp))comps.unshift(m.comp);
-  const pool=new Set([...(S.cons||[]).slice(0,8).map(e=>e.t),...(S.dosBase||[]),...(S.dosSel||[]),...(m.R?m.R.up.slice(0,6).map(x=>x[0]):[])]);
-  const R=[...pool].filter(t=>D.dev[t]||ISO.ccInfo(t).n!==t).map(t=>ev(t,m,comps)).sort((a,b)=>b.s-a.s);
-  if(!R.length){box.innerHTML='<h2>5 bis · Verdict de fiabilité</h2><div class="warn">Aucun CC candidat : fiabilité non évaluable. Précisez le composant et l’armoire dans la FTM.</div>';VERDICT.last=null;return}
-  if(R[1]&&R[1].s>=60&&R[0].s-R[1].s<6){R[0].s-=6;R[0].caps.push('un rival est à moins de 6 points : −6')}R.sort((a,b)=>b.s-a.s);
-  const top=R[0],rv=R[1],ok=top.s>=80,b=top.best,sel=S.dosSel||new Set();VERDICT.last={top,ok,R};
-  const defs=Object.keys(W).map(k=>[k,W[k]*(1-top.c[k])*100]).filter(x=>x[1]>=1).sort((a,b)=>b[1]-a[1]);
-  const cmp=window.BRAIN?BRAIN.suggest(S.title||'',m.comp,top.loc):[];
-  const cm=!cmp.length?'aucun cas précédent comparable : rien à comparer.':cmp.some(x=>x.t===top.cc)?'les cas précédents comparables ont aussi retenu ce CC ('+pc(cmp.find(x=>x.t===top.cc).p)+') : concordance, à titre d’information.':'divergence : les cas précédents retenaient plutôt '+ISO.ccInfo(cmp[0].t).n+' — comparer, mais le choix ci-dessus repose uniquement sur l’analyse des schémas.';
-  let why='';if(rv){const d=Object.keys(W).map(k=>[k,(top.c[k]-rv.c[k])*W[k]]).sort((a,b)=>b[1]-a[1])[0];why='écarté de '+(top.s-rv.s).toFixed(0)+' points, surtout sur « '+LBL[d[0]].toLowerCase()+' »'}
-  const ref=[ 'le folio '+top.info.f+' montre que la borne du composant n’est pas alimentée par ce CC',
-    (m.R&&m.R.dio&&m.R.dio.length)?'une des '+m.R.dio.length+' diode(s) de la fonction réalimente la ligne depuis une autre source':'une autre alimentation existe hors du dessin',
-    'la FTM vise en réalité un autre composant que '+(top.main||'celui retenu')];
+  const dmin=ct.res.length?Math.min(...ct.res.map(r=>r.dep.has(cc)?r.dep.get(cc):9)):9;
+  return{cc,info,c,best,loc,main,par,ct,dmin,inMin}}
+function rank(m,comps,text,pool,cons){const R=[...pool].filter(t=>D.dev[t]).map(t=>ev(t,m,comps,text));if(!R.length)return null;
+  const has=(x,k)=>(cons||[]).some(e=>e.t===x.cc&&e.methods&&e.methods.has&&e.methods.has(k));
+  const eng=[['1 · Tracé direct',x=>x.c.serie===1?1+x.c.couv:0,.5],['2 · Flot max / coupe minimale',x=>x.c.iso,.5],['3 · Lexical flou',x=>x.c.texte,.35],['4 · Fonction',x=>x.c.fonc,.5],['5 · Armoire / photo',x=>has(x,'F')?1:0,.5],['6 · LCC',x=>has(x,'H')?1:0,.5]],E3=[];
+  eng.forEach(([n,f,th])=>{const mx=Math.max(...R.map(f));E3.push({n,top:mx>=th?R.filter(x=>f(x)>=mx-1e-9).map(x=>x.cc):[]})});
+  const act=E3.filter(e=>e.top.length&&e.top.length<=3);
+  R.forEach(x=>{const v=act.filter(e=>e.top.includes(x.cc)).length;x.votes=v;x.c.accord=act.length>=2?v/act.length:.5;
+    let s=0;for(const k in W)s+=W[k]*x.c[k];s*=100;s+=6*x.c.texte+4*x.c.fonc;s+=Math.max(0,2-x.dmin)*.5;x.caps=[];
+    if(x.c.serie===0&&x.c.iso===0){s=Math.min(s,40);x.caps.push('aucun tracé ni isolement établi entre ce CC et le composant : plafonné à 40 %')}else if(x.c.serie<1&&x.c.iso<.7){s=Math.min(s,70);x.caps.push('ni série directe ni isolement établi : plafonné à 70 %')}
+    x.s=Math.min(100,s)});
+  R.sort((a,b)=>b.s-a.s);if(R[1]&&R[1].s>=60&&R[0].s-R[1].s<5&&!(R[0].inMin&&R[1].inMin)){R[0].s-=5;R[0].caps.push('un rival est à moins de 5 points : −5');R.sort((a,b)=>b.s-a.s)}
+  return{R,E3,act}}
+G.VCORE={cutOf,rank,ev,lex,ccInfo,W,tr,reset:()=>{trc.clear();cuts.clear()}};
+})(globalThis);
+
+</script>
+<script>
+/* ===== VERDICT v3 : interface + révision par Claude (lecture d'images, raisonnement, réponse structurée) ===== */
+(function(){
+const $=s=>document.querySelector(s),X=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const {rank,cutOf,ccInfo,W,tr,reset}=VCORE,pc=x=>Math.round(x*100)+' %';
+const LBL={serie:'Moteur 1 · CC en série directe avec le composant (sens alimentation établi)',iso:'Moteur 2 · isole le composant (flot max / coupe minimale)',preuve:'Solidité des preuves du tracé',compo:'Certitude sur le composant visé',couv:'Tous les composants candidats sont couverts',armo:'Armoire cohérente avec la FTM',accord:'Accord des moteurs indépendants',alt:'Pas d’autre CC nécessaire en parallèle',propre:'Tracé sans renvoi non résolu ni sens inconnu',texte:'Moteur 3 · correspondance lexicale floue (bonus)',fonc:'Moteur 4 · fonction concernée (bonus)'};
+const ACT={serie:'vérifier sur le folio que ce CC est en série avec le composant',iso:'vérifier qu’aucune autre voie ne réalimente le composant',preuve:'contrôler le tracé sur le folio indiqué',compo:'préciser le repère du composant dans la FTM (ex. 52RV20)',couv:'vérifier que tous les composants de la tâche sont alimentés par ce CC',armo:'confirmer l’armoire sur la figure',accord:'recouper avec la LCC, la désignation et la fonction',alt:'ajouter les CC en parallèle',propre:'résoudre les renvois inter-folios signalés'};
+let CTX=null;
+function build(m){reset();const comps=(m.comps||[]).map(c=>c.tag).filter(t=>D.dev[t]).slice(0,4);if(m.comp&&D.dev[m.comp]&&!comps.includes(m.comp))comps.unshift(m.comp);const main=m.comp&&D.dev[m.comp]?m.comp:comps[0];
+  const ct0=main?cutOf(main):{res:[],min:[],n:0},pool=new Set([...(S.cons||[]).slice(0,8).map(e=>e.t),...(S.dosBase||[]),...(S.dosSel||[]),...ct0.min,...ct0.res.flatMap(r=>r.alone)]);
+  if(main)tr(main).forEach(x=>x.found.forEach(f=>{if(f.k==='CC'&&f.dir!=='bus'&&f.d<=2)pool.add(f.t)}));
+  const F=rank(m,main?[main,...comps.filter(c=>c!==main)]:comps,S.title||'',pool,S.cons);if(!F)return null;const R=F.R,top=R[0],ct=top.ct;
+  let set=[top.cc],score=top.s;const parOnly=ct.res.length&&ct.res.every(r=>!r.alone.length)&&ct.min.length>1;
+  if(parOnly){set=ct.min;score=Math.min(...set.map(t=>(R.find(x=>x.cc===t)||{s:0}).s))}
+  const alone=[...new Set(ct.res.flatMap(r=>r.alone))].filter(t=>!set.includes(t));
+  return{m,comps,main,R,E3:F.E3,act:F.act,top,ct,set,score,ok:score>=80,alone,parOnly}}
+const info=t=>{const i=ccInfo(t);return{tag:t,label:i.n,description:i.d,armoire:i.l,folio:i.f}};
+function dossier(B){const m=B.m,main=B.main,ci=t=>D.dev[t]?{tag:t,nom:D.dev[t][0],description:D.dev[t][1],armoire:D.dev[t][2],folio:D.dev[t][3]}:{tag:t};
+  let sim='';try{sim=BRAIN.sim(m,B.top.cc)}catch(e){}
+  return{fichier:S.fname||'',texte_ftm:S.title||'',systeme:m.sys||'',composant_principal:main?ci(main):null,composants_candidats:B.comps.map(ci),armoire_ftm:(m.A&&m.A.armoire)||'',
+   analyse_locale:{cc_retenus:B.set.map(info),fiabilite_pct:Math.round(B.score),seuil_pct:80,ensemble_minimal_calcule:B.ct.min.map(info),isolent_seuls:B.alone.map(info),nombre_alimentations:B.ct.n,
+    candidats:B.R.slice(0,7).map(x=>({...info(x.cc),score:Math.round(x.s),criteres:Object.fromEntries(Object.entries(x.c).map(([k,v])=>[k,+v.toFixed(2)])),plafonds:x.caps,preuve:x.best?{borne:x.best.term,fil:x.best.wire,chemin:x.best.path,profondeur:x.best.d,sens:x.best.dir}:null})),
+    moteurs:B.E3.map(e=>({moteur:e.n,designe:e.top.slice(0,3).map(t=>ccInfo(t).n)}))},
+   selection_actuelle:[...(S.dosSel||[])].map(info),lcc:(S.lccm||[]).slice(0,3).map(x=>x.slice(0,3)),cas_precedents_information_seulement:sim}}
+const SYS=`Tu es un ingénieur senior en maintenance ferroviaire, expert de la consignation électrique et de la lecture de schémas électriques et de photos d'armoires.
+On te remet le dossier d'une FTM (fiche de tâche de maintenance) avec l'analyse automatique d'un outil (tracé de schémas, coupe minimale, correspondance lexicale, fonction) et éventuellement des images (photo d'armoire, extraits de schémas).
+Ta mission : RÉVISER cette analyse et déterminer exactement le ou les disjoncteurs / coupe-circuits (CC) à déclencher pour mettre hors tension le composant visé par la tâche.
+Règles : 1) raisonne pas à pas à partir des preuves fournies et des images ; 2) choisis les tags uniquement parmi ceux du dossier (candidats, ensemble minimal, sélection), n'invente jamais un tag ; 3) si plusieurs alimentations en parallèle existent, liste tous les CC nécessaires ; 4) lis sur les images les étiquettes visibles (repères de CC, noms d'armoire) et dis ce que tu lis réellement ; 5) sois prudent : ta fiabilité (0-100) doit refléter les doutes réels ; 6) les cas précédents ne servent qu'à repérer des similitudes, jamais à décider.
+Réponds UNIQUEMENT par un objet JSON : {"cc":[{"tag":"","label":"","role":"principal|parallèle|amont équivalent","pourquoi":""}],"fiabilite":0,"accord_analyse_locale":true,"raisonnement":["..."],"doutes":["..."],"verifications":["..."],"photo":{"lu":"","reperes":[{"tag":"","label":"","x":0.0,"y":0.0,"confiance":0.0}]}}. Les coordonnées x,y sont normalisées (0 à 1) par rapport à la première image jointe ; laisse "reperes" vide si aucune image n'est exploitable.`;
+function promptText(B){return'DOSSIER FTM (JSON) :\n'+JSON.stringify(dossier(B),null,1)}
+const b64=(img,max)=>{const sc=Math.min(1,max/Math.max(img.naturalWidth||img.width,img.naturalHeight||img.height)),c=document.createElement('canvas');c.width=Math.round((img.naturalWidth||img.width)*sc);c.height=Math.round((img.naturalHeight||img.height)*sc);c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.85)};
+function autoImages(B){const out=[];try{if(S.photo&&S.photo.img&&S.photo.img.complete)out.push({n:'photo armoire importée',d:b64(S.photo.img,1568)})}catch(e){}
+  if(!out.length){const labs=B.R.slice(0,5).map(x=>NL(ccInfo(x.cc).n));for(const [k,p] of Object.entries(D.photos||{})){if(out.length>=1)break;if(p.jpg&&(p.labels||[]).some(l=>labs.includes(l[0])))out.push({n:'photo de la bibliothèque : '+(p.desc||k),d:'data:image/jpeg;base64,'+p.jpg})}}
+  return out}
+async function callClaude(B,imgs,key,model){const content=[];imgs.forEach((g,i)=>{content.push({type:'text',text:'Image '+(i+1)+' : '+g.n});content.push({type:'image',source:{type:'base64',media_type:'image/jpeg',data:g.d.split(',')[1]}})});content.push({type:'text',text:promptText(B)});
+  const h={'content-type':'application/json','anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'};if(key)h['x-api-key']=key;const ac=new AbortController(),to=setTimeout(()=>ac.abort(),170000);
+  try{const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:h,signal:ac.signal,body:JSON.stringify({model,max_tokens:4000,system:SYS,messages:[{role:'user',content}]})});const j=await r.json();
+    if(!r.ok)throw new Error((j.error&&j.error.message)||('HTTP '+r.status));const t=(j.content||[]).filter(x=>x.type==='text').map(x=>x.text).join('\n'),a=t.indexOf('{'),z=t.lastIndexOf('}');if(a<0)throw new Error('Réponse sans JSON : '+t.slice(0,200));return JSON.parse(t.slice(a,z+1))}finally{clearTimeout(to)}}
+function showClaude(B,j,imgs){const box=$('#clres');if(!box)return;const tags=(j.cc||[]).map(c=>String(c.tag).trim()).filter(t=>D.dev[t]),loc=new Set(B.set),same=tags.length&&tags.length===loc.size&&tags.every(t=>loc.has(t)),part=tags.some(t=>loc.has(t));
+  const fr=Math.max(0,Math.min(100,+j.fiabilite||0)),col=same&&B.ok&&fr>=80?'ok':(!same?'err':'warn');S.claude=j;
+  let h='<div style="padding:8px 10px;border-radius:8px;border:2px solid var(--'+col+')"><b>Avis de Claude</b> : '+(tags.length?tags.map(t=>X(ccInfo(t).n)).join(' + '):'aucun CC valide')+' — fiabilité annoncée <b>'+fr+' %</b><br>'+
+   (same?(B.ok&&fr>=80?'<span class="ok">Confirmé : l’analyse locale et Claude désignent les mêmes CC.</span>':'<span class="warn">Mêmes CC, mais au moins une des deux fiabilités est sous 80 % : vérifier.</span>'):(part?'<span class="warn">Accord partiel : les ensembles de CC diffèrent, comparez ci-dessous.</span>':'<span class="err">Divergence : Claude désigne d’autres CC que l’analyse locale. Vérifier sur le folio avant de valider.</span>'))+'</div>';
+  h+='<h3>CC proposés par Claude</h3><div class="tw"><table><tr><th>CC (un par ligne)</th><th>Rôle</th><th>Pourquoi</th></tr>'+(j.cc||[]).map(c=>'<tr><td><b>'+X(D.dev[c.tag]?ccInfo(c.tag).n:c.label||c.tag)+'</b><br><span class="mut">'+X(c.tag)+(D.dev[c.tag]?' · '+X(ccInfo(c.tag).l):' · tag inconnu')+'</span></td><td>'+X(c.role||'')+'</td><td>'+X(c.pourquoi||'')+'</td></tr>').join('')+'</table></div>';
+  const li=(t,a)=>a&&a.length?'<h3>'+t+'</h3><ol style="margin:4px 0 0 18px;padding:0">'+a.map(x=>'<li>'+X(x)+'</li>').join('')+'</ol>':'';
+  h+=li('Raisonnement de Claude',j.raisonnement)+li('Doutes',j.doutes)+li('Vérifications à faire',j.verifications);
+  if(j.photo&&(j.photo.lu||(j.photo.reperes||[]).length))h+='<h3>Lecture de l’image</h3><div>'+X(j.photo.lu||'')+'</div>'+((j.photo.reperes||[]).length&&imgs[0]?'<canvas id="clcv" style="max-width:100%;margin-top:6px;border:1px solid var(--bd);border-radius:8px"></canvas>':'');
+  h+='<div class="row" style="margin-top:8px"><div style="flex:0 0 auto"><button id="clap"'+(tags.length?'':' disabled')+'>Retenir les CC de Claude</button></div><div style="flex:0 0 auto"><button class="s" id="clmk">Appliquer les repères à la figure</button></div></div>';
+  box.innerHTML=h;
+  if(tags.length)$('#clap').onclick=()=>{S.dosSel=new Set(tags);dosApply();dosTab($('#pane'))};
+  const mk=(j.photo&&j.photo.reperes)||[],cv=$('#clcv');if(cv&&imgs[0]){const im=new Image();im.onload=()=>{cv.width=im.width;cv.height=im.height;const c=cv.getContext('2d');c.drawImage(im,0,0);mk.forEach(p=>{const x=p.x*im.width,y=p.y*im.height;c.strokeStyle='#f00';c.lineWidth=Math.max(3,im.width/250);c.beginPath();c.arc(x,y,Math.max(14,im.width/50),0,7);c.stroke();c.fillStyle='#fff';c.font='bold '+Math.max(14,im.width/45)+'px Arial';const t=p.label||p.tag||'';c.fillRect(x+16,y-14,c.measureText(t).width+8,Math.max(22,im.width/38));c.fillStyle='#000';c.fillText(t,x+20,y+4)})};im.src=imgs[0].d}
+  $('#clmk').onclick=()=>{if(!(S.photo&&S.photo.key==='upload'&&S.st&&S.st.it&&S.marks)){$('#clmk').textContent='Importez la photo dans « Fichier corrigé » pour poser les repères';return}let k=0;S.st.it.forEach((it,i)=>{const p=mk.find(q=>NORM(String(q.label||q.tag))===NORM(it.f.label)||q.tag===it.f.tag);if(p){S.marks[i]={x:+p.x,y:+p.y};k++}});try{draw()}catch(e){}$('#clmk').textContent=k+' repère(s) posé(s) : vérifiez-les sur la figure'};
+  try{BRAIN.note('Avis Claude ('+(S.fname||'FTM')+') : '+tags.map(t=>ccInfo(t).n).join(' + ')+' — fiabilité '+fr+' % — '+(j.raisonnement||[]).slice(0,2).join(' '),[B.top.loc,B.main].filter(Boolean))}catch(e){}}
+function claudeUI(B){const k=(()=>{try{return localStorage.getItem('ftm_claude_key')||''}catch(e){return''}})();
+  return'<h3>Faire réviser par Claude (lecture des images et raisonnement avancé)</h3><div class="mut" style="font-size:12px">Le dossier (texte de la FTM, analyse locale, photo jointe) est envoyé à l’API Anthropic. La clé reste dans ce navigateur et n’est jamais incluse dans le fichier téléchargé.</div>'+
+  '<div class="row" style="margin-top:6px"><div><label>Clé API Anthropic</label><input type="password" id="cky" value="'+X(k)+'" placeholder="sk-ant-… (vide si vous êtes dans claude.ai)"></div><div style="flex:0 0 190px"><label>Modèle</label><select id="ckmd"><option value="claude-opus-5-5">Claude Opus 5.5</option><option value="claude-fable-5-2">Claude Fable 5.2 (le plus puissant)</option><option value="claude-sonnet-5-5">Claude Sonnet 5.5 (rapide)</option></select></div></div>'+
+  '<div class="row" style="margin-top:6px"><div><label>Images supplémentaires (photo d’armoire, extrait de schéma, page de FTM)</label><input type="file" id="clim" accept="image/*" multiple></div></div>'+
+  '<div class="row" style="margin-top:8px"><div style="flex:0 0 auto"><button id="clgo">🤖 Faire réviser par Claude</button></div><div style="flex:0 0 auto"><button class="s" id="clweb">Ouvrir dans claude.ai (copie le dossier)</button></div><div style="flex:0 0 auto"><label style="margin:0"><input type="checkbox" id="ckm"'+(k?' checked':'')+'> mémoriser la clé ici</label></div></div><div id="clst" class="mut" style="margin-top:6px"></div><div id="clres"></div>'}
+function bindClaude(B){const st=t=>{$('#clst').innerHTML=t};$('#clgo').onclick=async()=>{const key=$('#cky').value.trim(),model=$('#ckmd').value;try{if($('#ckm').checked&&key)localStorage.setItem('ftm_claude_key',key);else if(!$('#ckm').checked)localStorage.removeItem('ftm_claude_key')}catch(e){}
+    const imgs=autoImages(B);for(const f of [...($('#clim').files||[])]){const im=new Image();await new Promise(r=>{im.onload=r;im.src=URL.createObjectURL(f)});imgs.push({n:'image jointe : '+f.name,d:b64(im,1568)})}
+    $('#clgo').disabled=true;st('Claude analyse le dossier'+(imgs.length?' et '+imgs.length+' image(s)':'')+'… (jusqu’à 2 minutes)');
+    try{const j=await callClaude(B,imgs,key,model);st('Réponse reçue.');showClaude(B,j,imgs)}catch(e){st('<span class="err">Échec : '+X(e.message||e)+'</span>'+(key?'':' — saisissez votre clé API ci-dessus, ou utilisez « Ouvrir dans claude.ai ».'))}finally{$('#clgo').disabled=false}};
+  $('#clweb').onclick=async()=>{const t=SYS+'\n\n'+promptText(B);try{await navigator.clipboard.writeText(t);st('Dossier copié : collez-le dans claude.ai (joignez la photo à la main).')}catch(e){st('Copie impossible : le dossier est affiché dans la console.');console.log(t)}window.open('https://claude.ai/new','_blank')};
+  if(S.claude){const imgs=autoImages(B);showClaude(B,S.claude,imgs)}}
+function render(p,m){const box=$('#vrd');if(!box)return;const B=build(m);CTX=B;
+  if(!B){box.innerHTML='<h2>5 bis · Verdict</h2><div class="warn">Aucun CC candidat identifié : précisez le composant et l’armoire dans la FTM.</div>';VERDICT.last=null;return}
+  const top=B.top,ok=B.ok,sel=S.dosSel||new Set(),b=top.best;VERDICT.last={top:Object.assign({},top,{s:B.score}),ok,R:B.R,set:B.set};
   const bar=v=>'<span style="display:inline-block;width:70px;height:8px;background:var(--bd);border-radius:4px;vertical-align:middle"><span style="display:block;height:8px;width:'+Math.round(v*100)+'%;background:'+(v>=.8?'var(--ok)':v>=.5?'var(--warn)':'var(--err)')+';border-radius:4px"></span></span> ';
-  let h='<h2>5 bis · Verdict de fiabilité et raisonnement approfondi</h2><div style="font-size:16px;padding:8px 10px;border-radius:8px;border:2px solid '+(ok?'var(--ok)':'var(--err)')+'">CC le plus fiable : <b>'+X(top.info.n)+'</b> <span class="mut">('+X(top.cc)+' · '+X(top.info.l)+' · '+X(top.info.f)+')</span><br>Fiabilité calculée : <b class="'+(ok?'ok':'err')+'">'+top.s.toFixed(0)+' %</b> — '+(ok?'au-dessus du seuil de 80 % : CC fiable.':'sous le seuil de 80 % : ne pas valider sans les vérifications ci-dessous.')+'</div>';
+  const defs=Object.keys(W).map(k=>[k,W[k]*(1-top.c[k])*100]).filter(x=>x[1]>=1).sort((a,b)=>b[1]-a[1]),rv=B.R.find(x=>!B.set.includes(x.cc));
+  let h='<h2>5 bis · Verdict : analyse multi-moteurs, raisonnement et révision par Claude</h2><div style="font-size:16px;padding:8px 10px;border-radius:8px;border:2px solid '+(ok?'var(--ok)':'var(--err)')+'">'+(B.set.length>1?'CC à déclencher (ensemble minimal, un par ligne) :<br>'+B.set.map(t=>'• <b>'+X(ccInfo(t).n)+'</b> <span class="mut">('+X(ccInfo(t).l)+' · '+X(ccInfo(t).f)+')</span>').join('<br>'):'CC le plus fiable : <b>'+X(top.info.n)+'</b> <span class="mut">('+X(top.cc)+' · '+X(top.info.l)+' · '+X(top.info.f)+')</span>')+'<br>Fiabilité calculée : <b class="'+(ok?'ok':'err')+'">'+B.score.toFixed(0)+' %</b> — '+(ok?'au-dessus du seuil de 80 % : CC fiable.':'sous le seuil de 80 % : faire réviser par Claude ou vérifier ci-dessous.')+'</div>';
   if(top.caps.length)h+='<div class="note">'+top.caps.map(X).join('<br>')+'</div>';
-  if(sel.size&&!sel.has(top.cc))h+='<div class="note">Le CC actuellement coché ne correspond pas au plus fiable. <button class="s" id="vrt">Retenir '+X(top.info.n)+'</button></div>';
-  h+='<h3>Critères (preuves indépendantes, pas d’influence des cas précédents)</h3><div class="tw"><table><tr><th>Critère</th><th>Poids</th><th>Résultat</th></tr>'+Object.keys(W).map(k=>'<tr><td>'+X(LBL[k])+'</td><td>'+Math.round(W[k]*100)+' %</td><td>'+bar(top.c[k])+pc(top.c[k])+'</td></tr>').join('')+'</table></div>';
+  if(B.set.some(t=>!sel.has(t))||sel.size!==B.set.length)h+='<div class="note">Sélection actuelle différente du résultat du verdict. <button class="s" id="vrt">Retenir '+(B.set.length>1?'cet ensemble':X(top.info.n))+'</button></div>';
+  h+='<h3>Moteurs d’analyse et leur avis</h3><div class="tw"><table><tr><th>Moteur</th><th>CC désigné(s)</th></tr>'+B.E3.map(e=>'<tr><td>'+X(e.n)+'</td><td>'+(e.top.length?e.top.slice(0,3).map(t=>X(ccInfo(t).n)).join(' · ')+(e.top.length>3?' …':''):'<span class="mut">pas d’avis</span>')+'</td></tr>').join('')+'</table></div>';
+  h+='<h3>Critères pondérés</h3><div class="tw"><table><tr><th>Critère</th><th>Poids</th><th>Résultat</th></tr>'+Object.keys(W).map(k=>'<tr><td>'+X(LBL[k])+'</td><td>'+Math.round(W[k]*100)+' %</td><td>'+bar(top.c[k])+pc(top.c[k])+'</td></tr>').join('')+'<tr><td>'+X(LBL.texte)+'</td><td>+6</td><td>'+bar(top.c.texte)+pc(top.c.texte)+'</td></tr><tr><td>'+X(LBL.fonc)+'</td><td>+4</td><td>'+bar(top.c.fonc)+pc(top.c.fonc)+'</td></tr></table></div>';
+  let si='';try{si=BRAIN.sim(B.m,top.cc)}catch(e){}
   h+='<h3>Raisonnement</h3><ol style="margin:4px 0 0 18px;padding:0">'+[
-   'Composant visé : '+X(top.main?top.main+' '+(D.dev[top.main]?D.dev[top.main][0]:''):'non précisé')+' — certitude '+pc(top.c.compo)+'.',
-   'Chaîne d’énergie : '+(b?'borne '+X(b.term)+(b.wire?' (fil '+X(b.wire)+')':'')+' ← '+X((b.path&&b.path.length?b.path.join(' ▸ ')+' ▸ ':'')+top.info.n)+' — '+(b.d===0?'liaison directe, sens alimentation établi par le dessin':b.dir==='feed'?'liaison indirecte (via '+b.d+' élément(s))':'sens non établi'):'aucun chemin tracé entre le CC et le composant')+'.',
-   'Unicité : '+(top.others.length?'autres voies d’alimentation détectées ('+top.others.slice(0,5).map(t=>X(ISO.ccInfo(t).n)).join(', ')+') : ce CC seul peut ne pas suffire à mettre le composant hors tension.':'aucune autre voie d’alimentation détectée dans les schémas.'),
-   'Rival : '+(rv?X(rv.info.n)+' ('+rv.s.toFixed(0)+' %), '+why+'.':'aucun autre candidat sérieux.'),
-   'Réfutation — ce choix serait faux si : '+ref.map(X).join(' ; ')+'.',
-   'Comparaison avec les cas précédents : '+cm].map(s=>'<li>'+s+'</li>').join('')+'</ol>';
-  if(!ok)h+='<h3>Pour dépasser 80 %</h3><ol style="margin:4px 0 0 18px;padding:0">'+defs.slice(0,4).map(([k,v])=>'<li>'+X(ACT[k])+' <span class="mut">(+'+v.toFixed(0)+' points possibles)</span></li>').join('')+'</ol>';
-  h+='<h3>Autres candidats</h3><div class="tw"><table><tr><th>CC</th><th>Armoire</th><th>Fiabilité</th><th>Série</th><th>Accord</th><th></th></tr>'+R.slice(0,5).map(r=>'<tr><td><b>'+X(r.info.n)+'</b><br><span class="mut">'+X(r.cc)+'</span></td><td>'+X(r.info.l)+'</td><td><b>'+r.s.toFixed(0)+' %</b></td><td>'+pc(r.c.serie)+'</td><td>'+r.ms.join('')+'</td><td>'+(sel.has(r.cc)?'<span class="ok">coché</span>':'')+'</td></tr>').join('')+'</table></div>';
-  h+='<div class="mut" style="font-size:12px;margin-top:6px">Le pourcentage est un score de preuves calculé sur les schémas (série, sens, unicité, accord des méthodes), pas un taux d’exactitude mesuré. Il ne remplace pas la procédure de consignation approuvée.</div>';
-  box.innerHTML=h;const t=$('#vrt');if(t)t.onclick=()=>{S.dosSel=new Set([top.cc]);dosApply();dosTab($('#pane'))}}
-window.VERDICT={render,last:null};
+   'Composant visé : '+X(B.main?B.main+' '+D.dev[B.main][0]:'non précisé')+' — certitude '+pc(top.c.compo)+'.',
+   'Chaîne d’énergie : '+(b?'borne '+X(b.term)+(b.wire?' (fil '+X(b.wire)+')':'')+' ← '+X((b.path&&b.path.length?b.path.join(' ▸ ')+' ▸ ':'')+top.info.n)+' — '+(b.d===0?'liaison directe, sens alimentation établi':b.dir==='feed'?'liaison indirecte':'sens non établi'):'aucun chemin tracé')+'.',
+   'Coupe minimale (flot max sur '+B.ct.n+' alimentation(s)) : '+(B.ct.n?'ensemble minimal = '+B.ct.min.map(t=>X(ccInfo(t).n)).join(' + ')+(B.alone.length?' ; équivalents amont isolant seuls : '+B.alone.slice(0,5).map(t=>X(ccInfo(t).n)).join(', '):'')+(B.parOnly?' — alimentations en parallèle : tous ces CC sont nécessaires':''):'aucune alimentation tracée jusqu’à un CC')+'.',
+   'Rival : '+(rv?X(rv.info.n)+' ('+rv.s.toFixed(0)+' %), '+(top.s-rv.s>0?'écarté de '+(top.s-rv.s).toFixed(0)+' points':'')+'.':'aucun autre candidat sérieux.'),
+   'Réfutation — ce choix serait faux si : le folio '+X(top.info.f)+' montre une autre alimentation du composant ; une diode ou un contact réalimente la ligne ; la FTM vise un autre composant.',
+   'Cas précédents (similitudes seulement, aucune influence) : '+(si?X(si):'aucun cas comparable.')].map(s=>'<li>'+s+'</li>').join('')+'</ol>';
+  if(!ok)h+='<h3>Pour dépasser 80 %</h3><ol style="margin:4px 0 0 18px;padding:0">'+defs.slice(0,4).map(([k,v])=>'<li>'+X(ACT[k]||k)+' <span class="mut">(+'+v.toFixed(0)+' points possibles)</span></li>').join('')+'</ol>';
+  h+='<h3>Autres candidats</h3><div class="tw"><table><tr><th>CC</th><th>Armoire</th><th>Fiabilité</th><th>Isole seul</th><th>Moteurs d’accord</th><th></th></tr>'+B.R.slice(0,5).map(r=>'<tr><td><b>'+X(r.info.n)+'</b><br><span class="mut">'+X(r.cc)+'</span></td><td>'+X(r.info.l)+'</td><td><b>'+r.s.toFixed(0)+' %</b></td><td>'+pc(r.c.iso)+'</td><td>'+r.votes+' / '+B.act.length+'</td><td>'+(sel.has(r.cc)?'<span class="ok">coché</span>':'')+'</td></tr>').join('')+'</table></div>';
+  h+=claudeUI(B)+'<div class="mut" style="font-size:12px;margin-top:8px">Le pourcentage est un score de preuves calculé sur les schémas, pas un taux d’exactitude mesuré. Il ne remplace pas la procédure de consignation approuvée.</div>';
+  box.innerHTML=h;const t=$('#vrt');if(t)t.onclick=()=>{S.dosSel=new Set(B.set);dosApply();dosTab($('#pane'))};bindClaude(B)}
+window.VERDICT={render,last:null,build:()=>CTX};
 })();
 
 </script>
@@ -1198,7 +1297,10 @@ function mount(p,m){const box=$('#brn');if(!box)return;const r=learn(m)||think(m
   '<div class="row" style="margin-top:10px"><div><label>Ajouter une explication à retenir (liée à '+X(r.loc||m.comp||'cette FTM')+')</label><input id="bnt" placeholder="ex. Pour ce type de ventilateur, ouvrir aussi le CC de commande…"></div><div style="flex:0 0 auto"><button class="s" id="bns">Mémoriser</button></div></div>';
   
   $('#bns').onclick=()=>{const v=$('#bnt').value.trim();if(!v)return;B.notes.push({id:'n'+Date.now(),date:today(),text:v,keys:[r.loc,m.comp,m.sys].filter(Boolean),src:S.fname||''});save();$('#bnt').value='';$('#bnt').placeholder='Mémorisé ✔'}}
-window.BRAIN={suggest,validated,mount,dump,autoPhoto,B};
+function sim(m,cc){const vc=B.cases.filter(c=>c.validated&&c.id!==cid());if(!vc.length)return'';const loc=(m.A&&m.A.armoire)||'',sy=vc.filter(c=>m.sys&&c.sys===m.sys).length,cp=vc.filter(c=>m.comp&&c.comp===m.comp).length,lc=vc.filter(c=>loc&&c.loc===loc).length,b=vc.map(c=>({c,s:cos(tk(S.title||''),c.toks)})).sort((a,b)=>b.s-a.s)[0];
+  return sy+' cas du même système, '+cp+' du même composant, '+lc+' de la même armoire'+(b&&b.s>=.3?' ; le plus proche : '+(b.c.file||'cas')+' ('+Math.round(b.s*100)+' %) avait retenu '+(b.c.ccNames||[]).join(' + ')+((b.c.cc||[]).includes(cc)?' (concordant)':' (à comparer)'):'')+'.'}
+function note(text,keys){const t=text.slice(0,600);if(B.notes.some(n=>n.text===t))return;B.notes.push({id:'n'+Date.now(),date:today(),text:t,keys:keys||[],src:S.fname||''});save()}
+window.BRAIN={suggest,validated,mount,dump,autoPhoto,B,sim,note};
 /* branchements */
 const go=$('#go'),og=go.onclick;go.onclick=async function(e){await og.call(this,e);try{await onFTM()}catch(x){}};
 const _d=draw;draw=function(){_d();try{autoPhoto()}catch(e){}};
