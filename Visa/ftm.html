@@ -874,8 +874,8 @@ function consensus(m){
     if(loc&&d[2]!==loc)continue;const dt=tok(d[0]+' '+d[1]);if(!dt.length)continue;const sh=dt.filter(w=>tt.includes(w));const ov=sh.length/dt.length;
     if(sh.length>=2&&ov>=.5)vote(t,'C',2*ov,'mots communs : '+sh.slice(0,4).join(', '));
     else if(quoted.some(q=>q.length>3&&NORM(d[1]).includes(q)))vote(t,'C',2,'la ligne citée « '+q0(quoted)+' » figure dans sa description')}
-  similar(T,m.comp).forEach(x=>x.c.cc.forEach(t=>vote(t,'E',.3*x.s,'cas du '+x.c.date+' ('+Math.round(x.s*100)+' %)')));
-  try{(window.BRAIN?BRAIN.suggest(T,m.comp,loc):[]).slice(0,4).forEach(x=>vote(x.t,'I',.3*Math.min(1,x.p+.3),x.why[0]))}catch(e){}
+  similar(T,m.comp).forEach(x=>x.c.cc.forEach(t=>vote(t,'E',0,'cas du '+x.c.date+' ('+Math.round(x.s*100)+' %)')));
+  try{(window.BRAIN?BRAIN.suggest(T,m.comp,loc):[]).slice(0,4).forEach(x=>vote(x.t,'I',0,x.why[0]))}catch(e){}
   for(const e of V.values()){const i=ISO.ccInfo(e.t);if(loc&&i.l===loc){const f=findPhoto(i.n);if(f)e.methods.has('F')||(e.methods.set('F','même armoire ('+loc+') et CC repéré sur la photo'),e.score+=1)}}
   if(m.R){m.R.own.forEach(t=>vote(t,'G',.8,'CC propre aux folios de la fonction'));m.R.up.slice(0,8).forEach(([t,a])=>{if(a.seeds.size/Math.max(1,m.R.loads.length)>=.5)vote(t,'G',1,'amont de '+a.seeds.size+'/'+m.R.loads.length+' composants de la fonction')})}
   const lc=(S.lccm||[])[0];if(lc){const lt=tok(lc[0]+' '+lc[1]+' '+lc[2]);for(const e of V.values()){const i=ISO.ccInfo(e.t),dt=tok(i.n+' '+i.d),sh=dt.filter(w=>lt.includes(w));if(sh.length>=2)vote(e.t,'H',1,'LCC « '+lc[1]+' » : '+sh.slice(0,3).join(', '))}}
@@ -895,7 +895,7 @@ const BK='ftm_bold';let BOLD={cc:true,rep:true,line:false,arm:false};try{Object.
 window.ftmRuns=function(verb,only){const st=S.st||steps();const runs=[];
   const push=(t,b)=>{if(!t)return;const l=runs[runs.length-1];if(l&&l.b===b)l.t+=t;else runs.push({t,b})};
   st.it.forEach((x,i)=>{if(only!==undefined&&i!==only)return;if(i&&only===undefined)push('\n',false);
-    push(verb+' le disjoncteur ',false);push(x.f.label,BOLD.cc);push(' ',false);push('Rep'+x.rep+'(Fig'+st.fig+')',BOLD.rep);
+    push(verb,true);push(' le disjoncteur ',false);push(x.f.label,BOLD.cc);push(' ',false);push('Rep'+x.rep+'(Fig'+st.fig+')',BOLD.rep);
     push(' de la ligne « ',false);push(x.line,BOLD.line);push(' » dans l’',false);push(x.loc,BOLD.arm);push(' du poste de conduite concerné.',false)});
   return runs};
 function rulesHtml(st){if(!st.it.length)return'';const vs=new Set((S.verbs||[]).map(v=>NORM(v))),rows=[];
@@ -1144,6 +1144,65 @@ $('#fqb').onclick=ask;$('#fq').onkeydown=e=>{if(e.key==='Enter')ask()};
 const card=document.createElement('div');card.className='card';card.id='brain';card.innerHTML='<h2>🧠 Cerveau FTM <span class="mut" style="font-weight:400;font-size:13px">(mémoire cumulative : FTM, armoires, photos, explications)</span></h2><div id="brainMain"></div>';
 $('#lai').parentNode.insertBefore(card,$('#lai'));
 init();
+})();
+
+</script>
+<script>
+/* ===== Correctifs : verbes en gras, un CC par cellule (contrôle à la relecture), preuve d'isolement ===== */
+(function(){
+const X=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+/* 1. Un seul CC par ligne : normalisation de toute édition avant écriture */
+const VB=/(?<=[.;])\s+(?=(?:Déclencher|Enclencher) )/;
+function splitRuns(runs){const L=[[]];runs.forEach(r=>{String(r.t).split(/\r?\n/).forEach((p,i)=>{if(i>0)L.push([]);if(p)L[L.length-1].push({t:p,b:r.b})})});return L.filter(l=>l.length)}
+function normLines(e){const src=e.lines&&e.lines.length?e.lines:[{text:e.text,runs:e.runs}],out=[];
+  src.forEach(ln=>{const hasNL=/[\r\n]/.test(ln.text||'')||(ln.runs||[]).some(r=>/[\r\n]/.test(r.t));
+    if(ln.runs&&ln.runs.length&&hasNL){splitRuns(ln.runs).forEach(rs=>out.push({text:rs.map(r=>r.t).join(''),runs:rs}));return}
+    if(hasNL||VB.test(ln.text||'')){String(ln.text||'').split(/\r?\n|(?<=[.;])\s+(?=(?:Déclencher|Enclencher) )/).map(t=>t.trim()).filter(Boolean).forEach(t=>{const m=/^(Déclencher|Enclencher)\b/.exec(t);out.push({text:t,runs:m?[{t:m[1],b:true},{t:t.slice(m[1].length),b:false}]:null})});return}
+    out.push(ln)});
+  return out.map(boldVerb)}
+function boldVerb(ln){const t=ln.text||'',m=/^(Déclencher|Enclencher)\b/.exec(t);if(!m)return ln;const rs=(ln.runs&&ln.runs.length?ln.runs:[{t:t,b:false}]).map(r=>({t:r.t,b:r.b}));
+  if(rs[0].b&&rs[0].t.startsWith(m[1])&&rs[0].t.length===m[1].length)return ln;let n=m[1].length;const rest=[];for(const r of rs){if(n>=r.t.length&&n>0){n-=r.t.length;continue}rest.push(n>0?{t:r.t.slice(n),b:r.b}:r);n=0}
+  return {text:t,runs:[{t:m[1],b:true}].concat(rest.filter(r=>r.t))}}
+if(typeof genXlsm==='function'){const _gx=genXlsm;
+  genXlsm=async function(JS,buf,o){
+    const o2=Object.assign({},o,{edits:(o.edits||[]).map(e=>{const L=normLines(e);return Object.assign({},e,{lines:L,text:L.map(l=>l.text).join(' ')})})});
+    const r=await _gx(JS,buf,o2);
+    try{const z=await JS.loadAsync(r.bytes),wb=await z.file('xl/workbook.xml').async('string'),rel=await z.file('xl/_rels/workbook.xml.rels').async('string');
+      const m=/<sheet name="Tache de maintenance"[^>]*r:id="(rId\d+)"/.exec(wb),t=m&&new RegExp('<Relationship[^>]*Id="'+m[1]+'"[^>]*Target="([^"]+)"|<Relationship[^>]*Target="([^"]+)"[^>]*Id="'+m[1]+'"').exec(rel);
+      if(t){const sx=await z.file('xl/'+(t[1]||t[2]).replace(/^\/?(xl\/)?/,'')).async('string');let n=0,bad=[],bold=0;
+        for(const c of sx.matchAll(/<c r="AJ(\d+)"[^>]*>([\s\S]*?)<\/c>/g)){const tx=[...c[2].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(x=>x[1]).join('');const k=(tx.match(/(Déclencher|Enclencher) le disjoncteur/g)||[]).length;
+          if(k)n++;if(k>1||(k&&/[\r\n]/.test(tx)))bad.push(c[1]);if(k&&/<r><rPr>(?:(?!<\/rPr>)[\s\S])*<b\/>(?:(?!<\/rPr>)[\s\S])*<\/rPr><t[^>]*>(Déclencher|Enclencher)</.test(c[2]))bold++}
+        r.log.push(bad.length?'⚠ CONTRÔLE : plusieurs CC dans une même cellule aux lignes '+bad.join(', ')+' — ne pas utiliser ce fichier et me le signaler.':'Contrôle de relecture ✔ : '+n+' cellule(s) « Déclencher / Enclencher », exactement un CC par cellule ; verbe en gras dans '+bold+' / '+n+'.')}
+    }catch(e){r.log.push('Contrôle de relecture impossible : '+(e.message||e))}
+    return r}}
+/* 2. Preuve d'isolement : toute voie d'alimentation du composant doit traverser un CC retenu */
+let COMMON=new Set();try{COMMON=new Set(JSON.parse(document.getElementById('iso-data').textContent).common||[])}catch(e){}
+function proof(m,selSet){
+  const comps=[...new Set([m.comp,...(m.comps||[]).map(c=>c.tag)].filter(t=>t&&D.dev[t]))].slice(0,6),sel=selSet||new Set(S.dosSel||[]);
+  const rows=[],add=new Set(),diodes=new Map();let ok=true,unproven=0,ambs=0;
+  comps.forEach(c=>{let tr=[];try{tr=E.trace(c)}catch(e){}
+    tr.forEach(x=>{const feed=new Map(),com=new Set();
+      x.found.forEach(f=>{if(f.k!=='CC')return;if(f.dir==='feed'||f.dir==='unk'){if(COMMON.has(f.t))com.add(f.t);else feed.set(f.t,f)}
+        f.path.forEach(p=>{const d=/^DIODE (.*?) \((\w+)\)/.exec(p);if(d&&sel.has(f.t))diodes.set(d[2],d[1])})});
+      const REF=/^(72_911|74_101|LV_BIO[A-Z]?|B-)$/,ret=x.wire.length&&x.wire.every(w=>REF.test(w));const src=[];if(!ret)x.found.forEach(f=>{if(f.k==='SOURCE'&&f.d<=3)src.push(f)});
+      const miss=[...feed.keys()].filter(t=>!sel.has(t));let st;
+      if(ret){st='retour 0 V'}else if(src.length){st='source';ok=false}else if(feed.size&&!miss.length)st='ok';else if(feed.size){st='partiel';ok=false;miss.forEach(t=>add.add(t))}else{st='non tracée';unproven++}
+      ambs+=x.amb.length;rows.push({c,term:x.term,wire:x.wire.join(', '),feed:[...feed.keys()],miss,src,com:[...com],st,amb:x.amb.length,dead:x.dead.length})})});
+  return{comps,rows,ok:ok&&rows.some(r=>r.st==='ok'),unproven,add:[...add],diodes:[...diodes],ambs,sel:[...sel]}}
+function proofHtml(P){const nm=t=>{const i=ISO.ccInfo(t);return X(i.n)+' <span class="mut">('+X(t)+' · '+X(i.l)+' · '+X(i.f)+')</span>'};
+  const col={ok:'ok',partiel:'err',source:'err','non tracée':'warn','retour 0 V':'mut'};
+  let h='<h3>Preuve d’isolement par voie d’alimentation (moteur de continuité)</h3>';
+  h+='<div class="note" style="border-left:4px solid var(--'+(P.ok&&!P.add.length?'ok':'err')+')">'+(P.ok&&!P.add.length?'<b class="ok">Preuve complète sur les voies tracées :</b> chaque voie d’alimentation atteinte depuis le composant traverse au moins un CC coché.':'<b class="err">Preuve incomplète :</b> au moins une voie d’alimentation n’est pas coupée par les CC cochés ('+P.add.length+' CC manquant(s), voies sans CC ou sources directes).')+(P.unproven?' '+P.unproven+' borne(s) sans alimentation tracée (retour, sortie ou renvoi manquant) : non démontrées.':'')+(P.ambs?' '+P.ambs+' renvoi(s) non résolu(s) sur les chemins : à vérifier sur le folio.':'')+'</div>';
+  h+='<div class="tw"><table><tr><th>Composant</th><th>Borne / fil</th><th>CC rencontrés sur la voie</th><th>État</th></tr>'+P.rows.map(r=>'<tr><td>'+X(r.c)+' <span class="mut">'+X(D.dev[r.c][0])+'</span></td><td>'+X(r.term)+'<br><span class="mut">'+X(r.wire||'—')+'</span></td><td>'+(r.feed.length?r.feed.map(t=>'<div'+(r.miss.includes(t)?' class="err"':'')+'>'+nm(t)+(r.miss.includes(t)?' — <b>non coché</b>':'')+'</div>').join(''):'<span class="mut">aucun</span>')+(r.src.length?r.src.map(f=>'<div class="err">Source sans CC : '+X(f.label)+' ('+X(f.t)+')</div>').join(''):'')+(r.com.length?'<div class="mut">+ '+r.com.length+' CC de réseau commun (24 V partagé), non spécifiques</div>':'')+'</td><td><b class="'+col[r.st]+'">'+X(r.st)+'</b></td></tr>').join('')+'</table></div>';
+  if(P.diodes.length)h+='<div class="note"><b>Diodes traversées par les voies retenues (OU de sources) :</b> '+P.diodes.map(d=>X(d[1])+' ('+X(d[0])+')').join(', ')+'. Une diode ne laisse passer le courant que de l’anode vers la cathode : elle empêche le retour mais ne coupe pas une seconde source en parallèle.</div>';
+  if(P.add.length)h+='<p>CC à ajouter pour couvrir toutes les voies : '+P.add.map(t=>'<button class="s padd" data-t="'+X(t)+'" style="margin:2px">+ '+X(ISO.ccInfo(t).n)+'</button>').join('')+'</p>';
+  h+='<div class="mut" style="font-size:12px">Méthode : parcours du graphe de continuité (fils, renvois de folio, diodes anode→cathode, contacts de relais supposés fermés = hypothèse prudente) ; une voie est coupée si elle rencontre un CC avant toute source. Lois appliquées : continuité du circuit (pas de courant sans boucle fermée), loi des nœuds pour les alimentations parallèles (chaque branche doit être coupée), sens de conduction des diodes. Les circuits de puissance 400 V non câblés dans le graphe ne sont pas démontrés.</div>';
+  return h}
+function hook(){if(!window.VERDICT||VERDICT.__p)return;const r0=VERDICT.render;VERDICT.__p=1;
+  VERDICT.render=function(p,m){r0(p,m);const box=document.getElementById('vrd');if(!box)return;try{const P=proof(m);window.PROOF.last=P;const d=document.createElement('div');d.innerHTML=proofHtml(P);box.appendChild(d);
+    if(!(P.ok&&!P.add.length)){const b=document.createElement('div');b.className='note';b.style.cssText='border:2px solid var(--err);margin:8px 0';b.innerHTML='<b class="err">Fiabilité plafonnée à 60 % :</b> la preuve d’isolement par voie d’alimentation est incomplète (voir tableau ci-dessous). Ne pas valider tel quel.';box.insertBefore(b,box.children[1]||null)}
+    box.querySelectorAll('.padd').forEach(bt=>bt.onclick=()=>{S.dosSel.add(bt.dataset.t);dosApply();dosTab(document.getElementById('pane'))})}catch(e){const w=document.createElement('div');w.className='warn';w.textContent='Preuve d’isolement indisponible : '+(e.message||e);box.appendChild(w)}}}
+window.PROOF={run:proof,html:proofHtml,last:null,normLines};hook();
 })();
 
 </script>
