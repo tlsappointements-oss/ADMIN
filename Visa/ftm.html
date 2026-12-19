@@ -29,7 +29,7 @@ h2{font-size:16px;margin:2px 0 8px}h3{font-size:14px;margin:14px 0 6px}
 <header><h1>FTM Analyst <small id="st">chargement…</small></h1></header>
 <main>
 <div class="card"><div class="row">
-<div><label>FTM à analyser (.xlsm / .xlsx)</label><input type="file" id="f" accept=".xlsm,.xlsx"></div>
+<div><label>FTM à analyser (.xlsm / .xlsx) — analyse automatique à l’import</label><input type="file" id="f" accept=".xlsm,.xlsx"></div>
 <div><label>Rédacteur (tableau de suivi)</label><input id="wr" value="AOULAD ZEROUALI M."></div>
 <div><label>Service</label><input id="sv" value="ALTEN"></div>
 <div style="flex:0 0 auto"><button id="go">Analyser</button></div></div>
@@ -257,7 +257,7 @@ async function genXlsm(JSZip,buf,o){const z=await JSZip.loadAsync(buf),log=[],rd
   let T=await rd(pT);
   for(const op of o.edits){let x=xSet(T,'AJ'+op.row,op.text);if(x===null){log.push('Ligne '+op.row+' introuvable');continue}T=x;
     const y=xSet(T,'AS'+op.row,null);if(y!==null)T=y;log.push('Ligne '+op.row+' : étape de consignation remplacée'+(op.clearInduced?' ; tâche induite retirée':''))}
-  if(o.figure){const dr=await rd(pT.replace('worksheets/','worksheets/_rels/')+'.rels'),dm=/Target="\.\.\/drawings\/(drawing\d+\.xml)"/.exec(dr);
+  if(o.figure){const drf=z.file(pT.replace('worksheets/','worksheets/_rels/')+'.rels'),dr=drf?await drf.async('string'):'',dm=/Target="\.\.\/drawings\/(drawing\d+\.xml)"/.exec(dr);
     if(dm){const dp='xl/drawings/'+dm[1],rp='xl/drawings/_rels/'+dm[1]+'.rels';let D=await rd(dp),R=await rd(rp);
       const names=Object.keys(z.files).filter(n=>/^xl\/media\/image\d+\./.test(n)).map(n=>+/image(\d+)\./.exec(n)[1]);const n=Math.max(0,...names)+1,mp='xl/media/image'+n+'.jpeg';
       z.file(mp,o.figure.bytes);const ids=[...R.matchAll(/Id="rId(\d+)"/g)].map(m=>+m[1]),rid='rId'+(Math.max(0,...ids)+1);
@@ -304,13 +304,14 @@ function summary(tag,r){const i=E.info(tag),prim=new Map(),alt=new Map(),br=new 
 function doTrace(tag,el){const r=E.trace(tag);el.innerHTML=r.length?summary(tag,r):'<div class="warn">Repère introuvable dans le graphe des schémas.</div>';if(el.id==='qout')return;renderTab('cc')}
 function findTag(q){q=q.trim();if(D.dev[q])return q;const n=NORM(q);return Object.keys(D.dev).find(t=>NORM(D.dev[t][0])===n)||Object.keys(D.dev).find(t=>NORM(D.dev[t][0]).includes(n))}
 $('#qb').onclick=()=>{const t=findTag($('#q').value);if(!t)return $('#qout').innerHTML='<div class="warn">Introuvable.</div>';doTrace(t,$('#qout'))};
-const TABS=[['conc','Conclusion'],['conf','Conformité'],['lcc','LCC'],['cc','Composant & CC'],['fix','Corrections'],['gen','Fichier corrigé']];
+const TABS=[['dos','Dossier FTM'],['conc','Conclusion'],['conf','Conformité'],['lcc','LCC'],['cc','Composant & CC'],['fix','Corrections'],['gen','Fichier corrigé']];
 function renderTab(t){S.tab=t;[...$('#tabs').children].forEach(b=>b.classList.toggle('on',b.dataset.t===t));const p=$('#pane');
  if(t==='conf'){const c={err:0,warn:0,info:0};S.lint.forEach(x=>c[x.sev]++);
   p.innerHTML='<div class="card"><h2>Contrôle selon le guide de rédaction (B13)</h2><div>'+['err','warn','info'].map(k=>'<span class="b '+k+'" style="margin-right:8px">'+c[k]+' '+{err:'erreurs',warn:'alertes',info:'remarques'}[k]+'</span>').join('')+'</div><div class="tw"><table><tr><th></th><th>Où</th><th>Constat</th></tr>'+S.lint.map(x=>'<tr><td><span class="b '+x.sev+'">'+x.sev+'</span></td><td>'+esc(x.loc)+'</td><td>'+esc(x.msg)+'</td></tr>').join('')+'</table></div></div>'}
  if(t==='lcc'){const m=S.lccm;p.innerHTML='<div class="card"><h2>Rapprochement LCC ('+esc(D.lccdate)+')</h2>'+(m.length?m.map((t,i)=>'<h3>'+(i?'Autre correspondance':'Meilleure correspondance')+' : '+esc(t[0]+' '+t[1])+'</h3><div class="mut">'+esc(t[2])+'</div><table><tr><th>Donnée</th><th>LCC</th><th>FTM</th></tr><tr><td>Durée (h)</td><td>'+t[3]+'</td><td>'+esc(S.g('Récapitulatif','X4')||'—')+'</td></tr><tr><td>Condition</td><td>'+esc(t[5])+'</td><td>'+esc(S.g('Récapitulatif','G17')||'—')+'</td></tr><tr><td>Corps de métier / nb</td><td>'+esc(t[7])+'</td><td>'+esc(S.g('Récapitulatif','A44')+' / '+S.g('Récapitulatif','U44'))+'</td></tr><tr><td>Articles (nom/prix/qté)</td><td colspan="2" class="mut">'+esc(t[6])+'</td></tr></table>').join(''):'<div class="warn">Aucune tâche LCC correspondante : vérifier le libellé de la tâche.</div>')+'</div>'}
  if(t==='cc'){p.innerHTML='<div class="card"><h2>Système, composant et disjoncteur</h2><div class="mut">Texte analysé : '+esc(S.title)+'</div><h3>Systèmes les plus probables</h3>'+S.cand.systems.map(s=>'<span class="b info" style="margin-right:6px">'+esc(s[0])+' ('+s[1]+')</span>').join('')+'<h3>Composants candidats — cliquer pour tracer</h3><div class="tw"><table><tr><th>Repère</th><th>Désignation</th><th>Description</th><th>Armoire</th><th>Folio</th></tr>'+S.cand.list.map(c=>'<tr class="cand" data-t="'+c.tag+'"><td>'+c.tag+'</td><td>'+esc(c.name)+'</td><td>'+esc(c.desc)+'</td><td>'+esc(c.loc)+'</td><td>'+esc(c.ref)+'</td></tr>').join('')+'</table></div><div class="note">Si le composant exact n’est pas déterminé par le titre, choisissez-le d’après la figure de la FTM.</div></div><div id="tr"></div>';
   p.querySelectorAll('.cand').forEach(r=>r.onclick=()=>{S.sel=r.dataset.t;const o=E.trace(S.sel);$('#tr').innerHTML=summary(S.sel,o)})}
+ if(t==='dos')return dosTab(p);
  if(t==='conc')return conclTab(p);
  if(t==='gen')return genTab(p);
  if(t==='fix'){const nx=nextRev(S.lastRev);let rep=S.maxRep,fig=S.maxFig,l1=[],l2=[];
@@ -354,7 +355,7 @@ Termine par UN bloc JSON (et rien après) de la forme : {"langue":"fr|ar|en","sy
 function useLLM(){try{return localStorage.getItem('ftm_use_llm')==='1'}catch(e){return false}}
 function applyAI(j){S.ai=j;const ccs=(j.cc||[]).filter(c=>D.dev[String(c.tag).replace(/^-/,'')]).map(c=>{const t=String(c.tag).replace(/^-/,'');return{label:D.dev[t][0],t,i:E.info(t),d:0}});
  if(ccs.length){S.prim=ccs;S.photo=null;S.marks=[];const f=findPhoto(ccs[0].label);if(f){S.photo={key:f.k,img:null,auto:true};S.marks=[{x:f.x,y:f.y}]}}
- S.aiBad=(j.cc||[]).filter(c=>!D.dev[String(c.tag).replace(/^-/,'')]).map(c=>c.tag);renderTab('conc')}
+ S.aiBad=(j.cc||[]).filter(c=>!D.dev[String(c.tag).replace(/^-/,'')]).map(c=>c.tag);renderTab('dos')}
 async function runAgent(){const box=$('#aib');if(!box)return;
  if(!useLLM()){try{applyAI(FTMCore.analyze(S.title,{}))}catch(e){box.innerHTML='<div class="note">Modèle FTM-Core : erreur ('+esc(e&&e.message||e)+') — conclusion du moteur local ci-dessous.</div>'}return}
  let sm=null;try{sm=window.claude&&await claude.use('sample')}catch(e){}
@@ -365,7 +366,7 @@ async function runAgent(){const box=$('#aib');if(!box)return;
   const m=/\{[\s\S]*\}\s*$/.exec(r.text.replace(/```json|```/g,''));const j=JSON.parse(m[0]);S.ai=j;
   const ccs=(j.cc||[]).filter(c=>D.dev[String(c.tag).replace(/^-/,'')]).map(c=>{const t=String(c.tag).replace(/^-/,'');return{label:D.dev[t][0],t,i:E.info(t),d:0}});
   if(ccs.length){S.prim=ccs;S.photo=null;S.marks=[];const f=findPhoto(ccs[0].label);if(f){S.photo={key:f.k,img:null,auto:true};S.marks=[{x:f.x,y:f.y}]}}
-  S.aiBad=(j.cc||[]).filter(c=>!D.dev[String(c.tag).replace(/^-/,'')]).map(c=>c.tag);renderTab('conc')}
+  S.aiBad=(j.cc||[]).filter(c=>!D.dev[String(c.tag).replace(/^-/,'')]).map(c=>c.tag);renderTab('dos')}
  catch(e){box.innerHTML='<div class="note">Analyse IA indisponible ('+esc(e&&(e.message||e.code)||e)+') — conclusion du moteur local.</div>'}}
 function aiCard(){const j=S.ai;if(!j)return'<div id="aib"></div>';const cc=(j.cc||[]).filter(c=>D.dev[String(c.tag).replace(/^-/,'')]).map(c=>'<b>'+esc(c.nom||c.tag)+'</b> ('+esc(c.tag)+') — '+esc(c.role||'')).join('<br>'),loc=S.concl.top&&(j.cc||[]).some(c=>String(c.tag).replace(/^-/,'')===S.concl.top.tag);
  return '<div class="card" style="border-color:var(--ac)"><h2>'+esc(j.source||'Conclusion de l’agent IA')+'</h2><div style="font-size:16px">Système : <b>'+esc(j.systeme)+'</b> · '+esc(j.fonction||'')+' · armoire <b>'+esc(j.armoire)+'</b><br>Composant(s) : '+(j.composants||[]).map(c=>'<b>'+esc(c.tag)+'</b> '+esc(c.nom||'')).join(', ')+'<br>CC : '+cc+'<br><span class="mut">Confiance : '+esc(j.confiance)+' · moteur local : '+(loc?'<span class="ok">concordant</span>':'<span class="warn">différent — comparer ci-dessous</span>')+'</span></div><h3>Raisonnement</h3><ul>'+(j.raisonnement||[]).map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>'+((j.autres_alimentations||[]).length?'<h3>Autres alimentations</h3><ul>'+j.autres_alimentations.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'')+((j.alertes||[]).length?'<div class="note">'+j.alertes.map(esc).join('<br>')+'</div>':'')+((j.ecartes||[]).length?'<h3>Écartés</h3><div class="mut">'+j.ecartes.map(x=>esc(x.tag)+' : '+esc(x.raison)).join('<br>')+'</div>':'')+(S.aiBad&&S.aiBad.length?'<div class="note err">Repères cités par l’IA absents des schémas (ignorés) : '+esc(S.aiBad.join(', '))+'</div>':'')+'</div><div id="aib"></div>'}
@@ -414,7 +415,7 @@ $('#go').onclick=async()=>{const fl=$('#f').files[0];if(!fl)return alert('Choisi
  S.title=(S.g('Entete','A7')+' '+S.g('Récapitulatif','J5')+' '+F.ops.map(o=>o.tx).join(' ')).trim();
  S.cand=E.candidates(S.title);S.lccm=E.lcc(S.g('Récapitulatif','J5')+' '+S.g('Entete','A7'));S.ai=null;S.aiBad=null;conclude();
  if(!F.ops.length)S.lint.unshift({sev:'err',loc:'Fichier',msg:'Feuille « Tache de maintenance » vide ou introuvable.'});
- $('#res').hidden=false;$('#tabs').innerHTML=TABS.map(t=>'<button data-t="'+t[0]+'">'+t[1]+'</button>').join('');$('#tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>renderTab(b.dataset.t));renderTab('conc');if(!S.ai)runAgent()};
+ $('#res').hidden=false;$('#tabs').innerHTML=TABS.map(t=>'<button data-t="'+t[0]+'">'+t[1]+'</button>').join('');$('#tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>renderTab(b.dataset.t));renderTab('dos');if(!S.ai)runAgent()};
 /* ===== Agent IA hors ligne : serveur local type Ollama, boucle d’outils ===== */
 const LCFG={get(){try{return JSON.parse(localStorage.getItem('ftm_local_ai')||'{}')}catch(e){return{}}},set(o){try{localStorage.setItem('ftm_local_ai',JSON.stringify(o))}catch(e){}}};
 function localCfg(){const c=LCFG.get();return{url:String(c.url||'http://localhost:11434').replace(/\/+$/,''),model:c.model||'qwen2.5:7b'}}
@@ -685,7 +686,91 @@ tree.addEventListener('toggle',e=>{const d=e.target;if(!d.open||d.dataset.f||!d.
 tree.addEventListener('toggle',e=>{const d=e.target;if(!d.open||!d.dataset.f||d.dataset.done)return;d.dataset.done=1;
   const M=members([d.dataset.f]);const arr=M.tags.filter(t=>D.dev[t]).sort();
   d.querySelector('.tr').innerHTML='<div class="tw"><table><tr><th>Repère</th><th>Nom</th><th>Rôle / description</th><th>Armoire</th><th>Folio</th></tr>'+arr.map(t=>{const i=D.dev[t];return'<tr><td>'+esc(t)+'</td><td>'+esc(i[0])+'</td><td>'+esc(i[1])+'<br><span class="mut">'+esc(roleOf(t))+'</span></td><td>'+esc(i[2])+'</td><td>'+esc(i[3])+'</td></tr>'}).join('')+'</table></div>'},true);
+window.ISO={FN,SYSN,sysList,calc,ccInfo,carsTxt,roleOf,pageOfTag,
+ fnOfPage:p=>{for(const [k,f] of FN)if(f.pages.has(p))return k;return null},
+ select(sys,fk){if(!sysList.includes(sys))return false;sS.value=sys;fillF();if(fk&&FN.has(fk))sF.value=fk;fillC();return true}};
 })();
 
 </script>
+<script>
+/* ===== Liaison FTM ↔ bibliothèque (HSD, isolement, photos) : analyse automatique à l’import ===== */
+(function(){
+const gl=k=>{const g=D.glossary[k];return g?g.fr+' / '+g.en:''};
+const bySys=s=>[...ISO.FN.keys()].filter(k=>ISO.FN.get(k).sys===s);
+const iInfo=t=>{const c=ISO.ccInfo(t);return{name:c.n,desc:c.d,loc:c.l,ref:c.f,page:c.p}};
+function directCC(tag){const out=[];try{E.trace(tag).forEach(x=>x.found.forEach(f=>{if(f.k==='CC'&&f.dir==='feed'&&f.d===0&&!out.includes(f.t))out.push(f.t)}))}catch(e){}return out}
+function findIn(key,label){const n=NL(label),n2=n.replace(/[()\-]/g,'');let b=null;
+  for(const [ln,x,y,c,src] of D.photos[key].labels)if(ln===n||ln.replace(/[()\-]/g,'')===n2){const s=(src==='manuel'?2:1)*c;if(!b||s>b.s)b={x,y,s}}return b}
+function applySel(){
+  const sel=[...S.dosSel];S.prim=sel.map(t=>{const i=iInfo(t);return{label:i.name,t,i,d:0}});
+  S.photo=null;S.marks=[];if(!S.prim.length)return;
+  const f0=findPhoto(S.prim[0].label);if(!f0)return;
+  S.photo={key:f0.k,img:null,auto:true};
+  for(const f of S.prim){const m=findIn(f0.k,f.label);if(!m)break;S.marks.push({x:m.x,y:m.y})}}
+function model(){
+  const A=S.ai||null,T=S.concl&&S.concl.top;
+  const comps=(A&&A.composants||[]).map(c=>({tag:String(c.tag).replace(/^-/,''),nom:c.nom})).filter(c=>D.dev[c.tag]);
+  const key=A||S.concl;
+  if(S.dosFor!==key){S.dosFor=key;S.dosComp=comps[0]?comps[0].tag:'';
+    S.dosBase=(S.prim||[]).map(f=>f.t);S.dosSel=new Set(S.dosBase);}
+  if(S.dosComp&&!comps.some(c=>c.tag===S.dosComp))S.dosComp=comps[0]?comps[0].tag:'';
+  const comp=S.dosComp;let sys=A?A.systeme:(T?T.i.ref.split('/')[0]:''),fk=null,note='';
+  if(comp){fk=ISO.fnOfPage(ISO.pageOfTag(comp));if(fk){const cs=ISO.FN.get(fk).sys;if(sys&&cs!==sys)note='Le composant « '+comp+' » est dessiné au chapitre '+cs+' (la classification donnait '+sys+') : le chapitre du composant est retenu.';sys=cs}}
+  const keys=fk?[fk]:[];
+  const R=keys.length?ISO.calc(keys,''):null;
+  return{A,T,comps,comp,sys,fk,keys,R,note}}
+function ccRows(m){
+  const rows=[],seen=new Set();
+  const add=(t,origin,cov)=>{if(seen.has(t))return;seen.add(t);const i=ISO.ccInfo(t);rows.push({t,n:i.n,d:i.d,l:i.l,f:i.f,p:i.p,cars:ISO.carsTxt(t),origin,cov:cov||''})};
+  S.dosBase.forEach(t=>add(t,'Analyse FTM — en série directe sur le composant'));
+  if(m.R){m.R.own.forEach(t=>add(t,'Propre à la fonction (sur ses folios)'));
+    m.R.up.slice(0,12).forEach(([t,a])=>add(t,'Amont, tracé jusqu’aux composants',a.seeds.size+'/'+m.R.loads.length));
+    m.R.ext.filter(e=>e[2]>=5).slice(0,8).forEach(([t])=>add(t,'Lié par n° de fil — à vérifier sur le folio'))}
+  S.dosSel.forEach(t=>add(t,'Ajouté'));
+  return rows}
+function drawPhoto(){const cv=document.getElementById('dcv'),msg=document.getElementById('dpm');if(!cv)return;
+  if(!S.photo){cv.hidden=true;msg.textContent='Aucune photo de la bibliothèque ne repère ce CC : ajoutez une photo dans l’onglet « Fichier corrigé » (facultatif).';return}
+  loadPhoto().then(()=>{const im=S.photo.img,sc=Math.min(1,520/im.width);cv.width=im.width*sc;cv.height=im.height*sc;cv.hidden=false;
+    const c=cv.getContext('2d');c.drawImage(im,0,0,cv.width,cv.height);
+    S.marks.forEach((mk,i)=>{const x=mk.x*cv.width,y=mk.y*cv.height;c.lineWidth=3;c.strokeStyle='#f00';c.beginPath();c.arc(x,y,16,0,7);c.stroke();
+      c.fillStyle='#fff';c.fillRect(x+18,y-12,26,22);c.strokeStyle='#000';c.lineWidth=1.5;c.strokeRect(x+18,y-12,26,22);c.fillStyle='#000';c.font='bold 15px Arial';c.textAlign='center';c.textBaseline='middle';c.fillText(S.maxRep+1+i,x+31,y-1)});
+    msg.textContent='Photo de la bibliothèque : '+D.photos[S.photo.key].desc+(S.marks.length<S.prim.length?' — tous les CC ne sont pas repérés sur cette photo (la figure ne sera pas ajoutée automatiquement).':'')})}
+window.dosTab=function(p){
+  const m=model();if(!S.dosSelInit||S.dosSelInit!==S.dosFor){S.dosSelInit=S.dosFor;applySel()}
+  const A=m.A,T=m.T,rows=ccRows(m),sysName=ISO.SYSN[m.sys]||'';
+  const fn=m.fk?ISO.FN.get(m.fk).title:'';const cd=m.comp?D.dev[m.comp]:null;
+  const loc=(A&&A.armoire)||(cd&&cd[2])||(T&&T.i.loc)||'';
+  const lines=[];
+  if(!A&&!T)lines.push('<div class="warn">Aucun système ni CC n’a pu être déterminé : l’armoire ou le composant n’apparaît pas dans la FTM. Utilisez la recherche directe ou l’isolement ciblé plus bas.</div>');
+  let h=(S.ai?'':'<div id="aib"></div>')+'<div class="card" style="border-color:var(--ac)"><h2>1 · Quel système ?</h2>';
+  h+='<div style="font-size:16px">Système : <b>'+esc(m.sys||'non déterminé')+'</b>'+(sysName?' — '+esc(sysName):'')+(fn?'<br>Fonction / sous-système : <b>'+esc(fn)+'</b>':'')+'</div>';
+  if(m.comps.length){h+='<div class="row" style="margin-top:8px"><div><label>Composant concerné (changer si ce n’est pas le bon)</label><select id="dcomp">'+m.comps.map(c=>'<option value="'+esc(c.tag)+'"'+(c.tag===m.comp?' selected':'')+'>'+esc(c.tag)+' · '+esc(D.dev[c.tag][0])+' · '+esc(D.dev[c.tag][1]).slice(0,70)+'</option>').join('')+'</select></div></div>'}
+  else h+='<div class="mut" style="margin-top:6px">Aucun composant précis cité : système et CC repris du cas validé / de la classification.</div>';
+  if(A)h+='<div class="mut" style="margin-top:6px">Confiance : <b>'+esc(A.confiance)+'</b> · langue : '+esc(A.langue)+'</div>';
+  if(m.note)h+='<div class="note">'+esc(m.note)+'</div>';
+  h+='</div>';
+  h+='<div class="card"><h2>2 · Où est-il placé ?</h2><div style="font-size:15px">Armoire : <b>'+esc(loc||'non déterminée')+'</b>'+(loc&&gl(loc)?' — '+esc(gl(loc)):'')+'</div>';
+  if(cd)h+='<div class="mut">'+esc(m.comp)+' · '+esc(cd[0])+' — '+esc(cd[1])+'<br>Folio '+esc(cd[3])+' · PDF p.'+cd[4]+'</div>';
+  h+='<div class="mut" id="dpm" style="margin:8px 0"></div><canvas id="dcv" style="max-width:100%;border:1px solid var(--bd);border-radius:8px" hidden></canvas></div>';
+  h+='<div class="card"><h2>3 · Quels CC ouvrir ?</h2><div class="mut" style="font-size:13px;margin-bottom:6px">Cochez les disjoncteurs à retenir : ils alimentent directement les étapes « Déclencher / Enclencher » de la FTM. Les CC cochés par défaut sont ceux en série directe sur le composant.</div>';
+  h+=rows.length?'<div class="tw"><table><tr><th></th><th>CC</th><th>Rôle</th><th>Armoire</th><th>Folio</th><th>Caisses</th><th>Origine</th></tr>'+rows.map(r=>'<tr><td><input type="checkbox" class="dcc" data-t="'+esc(r.t)+'" style="width:auto"'+(S.dosSel.has(r.t)?' checked':'')+'></td><td><b>'+esc(r.n)+'</b><br><span class="mut">'+esc(r.t)+'</span></td><td>'+esc(r.d)+'</td><td>'+esc(r.l)+(gl(r.l)?'<br><span class="mut">'+esc(gl(r.l).split(' / ')[0])+'</span>':'')+'</td><td>'+esc(r.f)+(r.p?' <span class="mut">p.'+r.p+'</span>':'')+'</td><td>'+esc(r.cars||'—')+'</td><td class="mut">'+esc(r.origin)+(r.cov?'<br>couverture '+esc(r.cov):'')+'</td></tr>').join('')+'</table></div>':'<div class="warn">Aucun CC identifié automatiquement : voir l’isolement ciblé plus bas.</div>';
+  if(m.R&&m.R.dio.length+m.R.dset.size)h+='<details style="margin-top:8px"><summary class="mut">Diodes pouvant réalimenter la ligne ('+[...new Set([...m.R.dio,...m.R.dset.keys()])].length+')</summary><div class="tw"><table><tr><th>Diode</th><th>Rôle</th><th>Armoire</th></tr>'+[...new Set([...m.R.dio,...m.R.dset.keys()])].sort().slice(0,25).map(t=>{const i=ISO.ccInfo(t);return'<tr><td><b>'+esc(i.n)+'</b> <span class="mut">'+esc(t)+'</span></td><td class="mut">'+esc(ISO.roleOf(t))+'</td><td>'+esc(i.l)+'</td></tr>'}).join('')+'</table></div></details>';
+  if(A&&A.alertes&&A.alertes.length)h+='<div class="note">'+A.alertes.slice(0,4).map(esc).join('<br>')+'</div>';
+  h+='</div>';
+  const st=steps();S.st=st;
+  h+='<div class="card"><h2>4 · FTM à créer</h2>'+(st.it.length?'<pre class="mut" style="white-space:pre-wrap;margin:0 0 8px">'+esc(st.l1+'\n\n'+st.l2)+'</pre><div class="mut">Figure : Fig'+st.fig+' · tableau de suivi : indice '+esc(nextRev(S.lastRev))+' · rédacteur : '+esc($('#wr').value)+'</div>':'<div class="warn">Cochez au moins un CC.</div>')+
+   '<div class="row" style="margin-top:10px"><div style="flex:0 0 auto"><button id="dmk"'+(st.it.length?'':' disabled')+'>Créer la FTM corrigée (.xlsm)</button></div></div><div id="dgl" class="mut" style="margin-top:8px;white-space:pre-wrap"></div></div>';
+  p.innerHTML=h;
+  /* synchronise le module « Isolement ciblé » avec le périmètre détecté */
+  if(m.sys&&ISO.select(m.sys,m.fk,m.comp)){const o=document.getElementById('isoOut');if(o&&!o.dataset.dos){o.dataset.dos=1;o.innerHTML='<div class="note">Périmètre rempli automatiquement depuis la FTM : <b>'+esc(m.sys)+'</b>'+(fn?' › '+esc(fn):'')+(m.comp?' › '+esc(m.comp):'')+'. Cliquer sur « Calculer les CC » pour le détail complet.</div>'}}
+  const sel=document.getElementById('dcomp');
+  if(sel)sel.onchange=()=>{S.dosComp=sel.value;const d=directCC(sel.value);S.dosBase=d.length?d:S.dosBase;S.dosSel=new Set(S.dosBase);applySel();dosTab(p)};
+  p.querySelectorAll('.dcc').forEach(cb=>cb.onchange=()=>{cb.checked?S.dosSel.add(cb.dataset.t):S.dosSel.delete(cb.dataset.t);applySel();dosTab(p)});
+  const mk=document.getElementById('dmk');if(mk)mk.onclick=async()=>{mk.disabled=true;try{await makeFile(document.getElementById('dgl'))}finally{mk.disabled=false}};
+  drawPhoto()};
+/* import = analyse immédiate */
+document.getElementById('f').addEventListener('change',()=>{if(document.getElementById('f').files[0])document.getElementById('go').click()});
+})();
+</script>
+
 </body></html>
