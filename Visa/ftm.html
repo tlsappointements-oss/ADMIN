@@ -248,19 +248,26 @@ function xSet(xml,ref,val){const re=new RegExp('<c r="'+ref+'"([^>]*?)(?:/>|>[\\
   else if(typeof val==='number')c='<c r="'+ref+'"'+st+'><v>'+val+'</v></c>';
   else c='<c r="'+ref+'"'+st+' t="inlineStr"><is><t xml:space="preserve">'+XESC(val)+'</t></is></c>';
   return xml.replace(re,()=>c)}
+function fontRP(styles,sIdx){let inner='';try{const cx=/<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/.exec(styles)[1],xs=cx.match(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g),fid=+/fontId="(\d+)"/.exec(xs[sIdx])[1];
+  const fs=/<fonts[^>]*>([\s\S]*?)<\/fonts>/.exec(styles)[1].match(/<font\b[^>]*?(?:\/>|>[\s\S]*?<\/font>)/g),f=fs[fid];inner=(/<font[^>]*>([\s\S]*?)<\/font>/.exec(f)||[0,''])[1]}catch(e){}
+  inner=inner.replace(/<b\b[^>]*\/>/g,'').replace(/<name\b/g,'<rFont');return{n:inner,b:'<b/>'+inner}}
+function xSetRich(xml,ref,runs,styles){const re=new RegExp('<c r="'+ref+'"([^>]*?)(?:/>|>[\\s\\S]*?</c>)');const m=re.exec(xml);if(!m)return null;
+  const sm=/\ss="(\d+)"/.exec(m[1]),st=sm?' s="'+sm[1]+'"':'',rp=fontRP(styles,sm?+sm[1]:0);
+  const c='<c r="'+ref+'"'+st+' t="inlineStr"><is>'+runs.map(r=>'<r>'+(rp[r.b?'b':'n']?'<rPr>'+rp[r.b?'b':'n']+'</rPr>':'')+'<t xml:space="preserve">'+XESC(r.t)+'</t></r>').join('')+'</is></c>';
+  return xml.replace(re,()=>c)}
 function xSerial(d){return Math.round((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(1899,11,30))/864e5)}
 async function genXlsm(JSZip,buf,o){const z=await JSZip.loadAsync(buf),log=[],rd=async p=>await z.file(p).async('string');
   const wb=await rd('xl/workbook.xml'),rel=await rd('xl/_rels/workbook.xml.rels');
   const path=name=>{const m=new RegExp('<sheet name="'+name+'"[^>]*r:id="(rId\\d+)"').exec(wb);if(!m)return null;
     const t=new RegExp('<Relationship[^>]*Id="'+m[1]+'"[^>]*Target="([^"]+)"|<Relationship[^>]*Target="([^"]+)"[^>]*Id="'+m[1]+'"').exec(rel);const tg=t[1]||t[2];return 'xl/'+tg.replace(/^\/?(xl\/)?/,'')};
   const pT=path('Tache de maintenance'),pS=path('Suivi Modifications'),pE=path('Entete');
-  let T=await rd(pT);
-  for(const op of o.edits){let x=xSet(T,'AJ'+op.row,op.text);if(x===null){log.push('Ligne '+op.row+' introuvable');continue}T=x;
+  let T=await rd(pT);const STY=z.file('xl/styles.xml')?await rd('xl/styles.xml'):'';const orig=await JSZip.loadAsync(buf),touched=new Set([pT]);
+  for(const op of o.edits){let x=op.runs&&op.runs.length?xSetRich(T,'AJ'+op.row,op.runs,STY):xSet(T,'AJ'+op.row,op.text);if(x===null){log.push('Ligne '+op.row+' introuvable');continue}T=x;
     const y=xSet(T,'AS'+op.row,null);if(y!==null)T=y;log.push('Ligne '+op.row+' : étape de consignation remplacée'+(op.clearInduced?' ; tâche induite retirée':''))}
   if(o.figure){const drf=z.file(pT.replace('worksheets/','worksheets/_rels/')+'.rels'),dr=drf?await drf.async('string'):'',dm=/Target="\.\.\/drawings\/(drawing\d+\.xml)"/.exec(dr);
     if(dm){const dp='xl/drawings/'+dm[1],rp='xl/drawings/_rels/'+dm[1]+'.rels';let D=await rd(dp),R=await rd(rp);
       const names=Object.keys(z.files).filter(n=>/^xl\/media\/image\d+\./.test(n)).map(n=>+/image(\d+)\./.exec(n)[1]);const n=Math.max(0,...names)+1,mp='xl/media/image'+n+'.jpeg';
-      z.file(mp,o.figure.bytes);const ids=[...R.matchAll(/Id="rId(\d+)"/g)].map(m=>+m[1]),rid='rId'+(Math.max(0,...ids)+1);
+      z.file(mp,o.figure.bytes);let CT=await rd('[Content_Types].xml');if(!/Extension="jpe?g"/i.test(CT)){CT=CT.replace(/(<Types[^>]*>)/,'$1<Default Extension="jpeg" ContentType="image/jpeg"/>');z.file('[Content_Types].xml',CT);touched.add('[Content_Types].xml')}touched.add(dp);touched.add(rp);const ids=[...R.matchAll(/Id="rId(\d+)"/g)].map(m=>+m[1]),rid='rId'+(Math.max(0,...ids)+1);
       R=R.replace('</Relationships>','<Relationship Id="'+rid+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image'+n+'.jpeg"/></Relationships>');
       let last=0;for(const a of D.matchAll(/<xdr:twoCellAnchor[\s\S]*?<\/xdr:twoCellAnchor>/g)){const f=/<xdr:from><xdr:col>(\d+)<\/xdr:col>/.exec(a[0]),t=/<xdr:to><xdr:col>\d+<\/xdr:col><xdr:colOff>-?\d+<\/xdr:colOff><xdr:row>(\d+)<\/xdr:row>/.exec(a[0]);if(f&&t&&+f[1]<=27)last=Math.max(last,+t[1])}
       const mid=Math.max(100,...[...D.matchAll(/<xdr:cNvPr id="(\d+)"/g)].map(m=>+m[1]))+1,cx=o.figure.cx,cy=o.figure.cy;
@@ -278,7 +285,15 @@ async function genXlsm(JSZip,buf,o){const z=await JSZip.loadAsync(buf),log=[],rd
         done=true;log.push('Suivi : indice '+o.rev.idx+' ajouté ligne '+r)}}
     if(!done)log.push('Suivi : aucune ligne libre');const e5=xSet(S,'E5',o.rev.signName);if(e5)S=e5;const o5=xSet(S,'O5',xSerial(o.rev.date));if(o5)S=o5;z.file(pS,S)}
   if(pE&&o.rev){let X=await rd(pE);let x=xSet(X,'A49',o.rev.signName);if(x)X=x;x=xSet(X,'A59',xSerial(o.rev.date));if(x)X=x;z.file(pE,X);log.push('En-tête : rédacteur et date mis à jour')}
-  const out=await z.generateAsync({type:'uint8array',compression:'DEFLATE'});return{bytes:out,log}}
+  if(pS)touched.add(pS);if(pE)touched.add(pE);
+  const out=await z.generateAsync({type:'uint8array',compression:'DEFLATE'});
+  try{const chk=await JSZip.loadAsync(out);let same=0,bad=[],n=0;
+    for(const nm of Object.keys(orig.files)){if(orig.files[nm].dir)continue;n++;if(touched.has(nm))continue;const f=chk.file(nm);if(!f){bad.push(nm+' (absent)');continue}
+      const a=await orig.file(nm).async('uint8array'),b=await f.async('uint8array');let eq=a.length===b.length;for(let i=0;eq&&i<a.length;i++)if(a[i]!==b[i])eq=false;eq?same++:bad.push(nm)}
+    const vba=Object.keys(orig.files).filter(k=>/vbaProject\.bin$/i.test(k));
+    log.push('Contrôle d’intégrité : '+same+' / '+n+' éléments du classeur strictement identiques'+(bad.length?' ; ⚠ ALTÉRÉS : '+bad.join(', '):'')+'.');
+    log.push(vba.length?(vba.every(k=>!bad.some(x=>x.startsWith(k)))&&vba.every(k=>chk.file(k))?'Macros (vbaProject.bin) : intactes ✔':'⚠ Macros : altérées ou absentes — ne pas utiliser ce fichier'):'Pas de macro dans ce classeur.')}catch(e){log.push('Contrôle d’intégrité impossible : '+(e.message||e))}
+  return{bytes:out,log}}
 if(typeof module!=='undefined')module.exports.genXlsm=genXlsm;
 
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -393,7 +408,7 @@ function draw(){const cv=$('#cv');if(!cv)return;const st=S.st;if(!S.photo||!S.ph
   c.beginPath();c.moveTo(px,py);c.lineTo(px-ux*16-uy*7,py-uy*16+ux*7);c.lineTo(px-ux*16+uy*7,py-uy*16-ux*7);c.fill();c.fillStyle='#fff';c.strokeStyle='#000';c.fillRect(bx,by,bw,bh);c.strokeRect(bx,by,bw,bh);c.fillStyle='#000';c.font='bold 20px Arial';c.textAlign='center';c.textBaseline='middle';c.fillText(String(st.it[i].rep),bx+bw/2,by+bh/2)});
  $('#cvmsg').textContent=S.photo.key==='upload'?(S.marks.length<st.it.length?'Cliquez sur le disjoncteur '+st.it[S.marks.length].f.label+'.':'Repérage terminé.'):'Photo de la bibliothèque : '+D.photos[S.photo.key].desc+' — repérage automatique (clic pour corriger).'}
 async function makeFile(gl){const st=steps();S.st=st;if(!st.it.length)return gl.textContent='Aucun CC sélectionné.';await loadPhoto();
- const edits=[];S.ops.forEach(o=>{if(/d[eé]consigner/i.test(o.tx))edits.push({row:o.row,text:st.l2,clearInduced:1});else if(/consigner/i.test(o.tx))edits.push({row:o.row,text:st.l1,clearInduced:1})});
+ const edits=[];S.ops.forEach(o=>{if(/d[eé]consigner/i.test(o.tx))edits.push({row:o.row,text:st.l2,runs:window.ftmRuns?ftmRuns('Enclencher'):null,clearInduced:1});else if(/consigner/i.test(o.tx))edits.push({row:o.row,text:st.l1,runs:window.ftmRuns?ftmRuns('Déclencher'):null,clearInduced:1})});
  if(!edits.length)return gl.textContent='Aucune étape « Consigner / Déconsigner » trouvée : insérez les étapes manuellement (onglet « Corrections »).';
  let figure=null;const ph=S.photo;if(ph&&ph.img&&S.marks.length>=st.it.length){let bytes,w,h;
    if(ph.key!=='upload'){bytes=Uint8Array.from(atob(D.photos[ph.key].jpg),c=>c.charCodeAt(0));w=D.photos[ph.key].w;h=D.photos[ph.key].h}
@@ -402,14 +417,14 @@ async function makeFile(gl){const st=steps();S.st=st;if(!st.it.length)return gl.
  const rev=nextRev(S.lastRev),nm=$('#wr').value;
  const r=await genXlsm(JSZip,S.buf,{edits,figure,rev:{idx:rev,date:new Date(),name:nm,signName:nm,desc:'Modification de la mise en sécurité : consignation électrique ciblée (disjoncteur '+st.it.map(x=>x.f.label).join(', ')+').',pages:'Tâche de maintenance'}});
  if(!figure)r.log.push('Pas de figure ajoutée (aucune photo repérée) : à insérer manuellement.');
- const fn=S.fname.replace(/_\d{3}(-\d{2}|[A-Z])(\.xlsm)$/i,'_'+rev+'$2');gl.textContent=r.log.join('\n')+'\nFichier : '+fn;
- const z=new JSZip();z.file(fn,r.bytes);const data=await z.generateAsync({type:'uint8array'});S.out={fn:fn+'.zip',data};
- const b=document.createElement('button');b.textContent='Enregistrer ('+fn+'.zip)';b.style.margin='8px 0 0';gl.appendChild(document.createElement('br'));gl.appendChild(b);
- b.onclick=async()=>{try{const dl=window.claude&&await claude.use('downloads');if(!dl)throw 0;await dl.save({filename:S.out.fn,data:S.out.data})}catch(e){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([S.out.data]));a.download=S.out.fn;a.textContent=' Lien de secours';gl.appendChild(a)}}}
+ const fn0=S.fname.replace(/_\d{3}(-\d{2}|[A-Z])(\.xlsm)$/i,'_'+rev+'$2'),fn=fn0===S.fname?S.fname.replace(/(\.xls[mx])$/i,'_'+rev+'$1'):fn0;gl.textContent=r.log.join('\n')+'\nFichier : '+fn;
+ S.out={fn:fn,data:r.bytes};
+ const b=document.createElement('button');b.textContent='Télécharger la FTM ('+fn+')';b.style.margin='8px 0 0';gl.appendChild(document.createElement('br'));gl.appendChild(b);
+ b.onclick=async()=>{try{const dl=window.claude&&await claude.use('downloads');if(!dl)throw 0;await dl.save({filename:S.out.fn,data:S.out.data})}catch(e){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([S.out.data],{type:'application/vnd.ms-excel.sheet.macroEnabled.12'}));a.download=S.out.fn;a.textContent=' Lien de secours';gl.appendChild(a)}}}
 $('#go').onclick=async()=>{const fl=$('#f').files[0];if(!fl)return alert('Choisissez une FTM.');
  S.buf=await fl.arrayBuffer();S.fname=fl.name;const wb=XLSX.read(S.buf,{type:'array'});const sh=wb.Sheets;S.g=(s,a)=>{const c=sh[s]&&sh[s][a];return c?String(c.v).trim():''};
  const F=parseFTM(null,sh);const vs=[];const V=sh["Liste des verbes d'action"];if(V)for(const k in V)if(/^[A-D]\d+$/.test(k)&&typeof V[k].v==='string'&&/^[A-Za-zÀ-ÿ’' ]{3,25}$/.test(V[k].v))vs.push(V[k].v.trim());
- S.lint=lint(F,vs,S.g);S.ops=F.ops;let mr=0,mf=0;F.ops.forEach(o=>{for(const m of o.tx.matchAll(/Rep(\d+)/g))mr=Math.max(mr,+m[1]);for(const m of o.tx.matchAll(/Fig(\d+)/g))mf=Math.max(mf,+m[1])});
+ S.verbs=vs;S.lint=lint(F,vs,S.g);S.ops=F.ops;let mr=0,mf=0;F.ops.forEach(o=>{for(const m of o.tx.matchAll(/Rep(\d+)/g))mr=Math.max(mr,+m[1]);for(const m of o.tx.matchAll(/Fig(\d+)/g))mf=Math.max(mf,+m[1])});
  for(const a in(sh['Récapitulatif']||{}))if(/^[A-Z]+\d+$/.test(a)&&/^X(4[89]|5\d)$/.test(a)){const v=String(sh['Récapitulatif'][a].v);(v.match(/\d+/g)||[]).forEach(n=>mr=Math.max(mr,0))}
  S.maxRep=Math.max(mr,F.mr);S.maxFig=Math.max(mf,F.mf);let lr='';for(let r=13;r<=26;r++){const v=S.g('Suivi Modifications','A'+r);if(/^\d{3}/.test(v))lr=v}S.lastRev=lr;
  S.title=(S.g('Entete','A7')+' '+S.g('Récapitulatif','J5')+' '+F.ops.map(o=>o.tx).join(' ')).trim();
@@ -744,7 +759,11 @@ function model(){
   if(comp){fk=ISO.fnOfPage(ISO.pageOfTag(comp));if(fk){const cs=ISO.FN.get(fk).sys;if(sys&&cs!==sys)note='Le composant « '+comp+' » est dessiné au chapitre '+cs+' (la classification donnait '+sys+') : le chapitre du composant est retenu.';sys=cs}}
   const keys=fk?[fk]:[];
   const R=keys.length?ISO.calc(keys,''):null;
-  return{A,T,comps,comp,sys,fk,keys,R,note}}
+  const mm={A,T,comps,comp,sys,fk,keys,R,note};
+  const sig=comp+'|'+(S.dosBase||[]).join(',');
+  if(S.consFor!==key||S.consSig!==sig){S.consFor=key;S.consSig=sig;S.cons=consensus(mm);
+    if(!(S.dosBase||[]).length&&S.cons[0]&&S.cons[0].methods.size>=2&&!S.dosSel.size){S.dosSel.add(S.cons[0].t);S.dosSelInit=null}}
+  return mm}
 function ccRows(m){
   const rows=[],seen=new Set();
   const add=(t,origin,cov)=>{if(seen.has(t))return;seen.add(t);const i=ISO.ccInfo(t);rows.push({t,n:i.n,d:i.d,l:i.l,f:i.f,p:i.p,cars:ISO.carsTxt(t),origin,cov:cov||''})};
@@ -753,6 +772,7 @@ function ccRows(m){
   if(m.R){m.R.own.forEach(t=>add(t,'Propre à la fonction (sur ses folios)'));
     m.R.up.slice(0,12).forEach(([t,a])=>add(t,'Amont, tracé jusqu’aux composants',a.seeds.size+'/'+m.R.loads.length));
     m.R.ext.filter(e=>e[2]>=5).slice(0,8).forEach(([t])=>add(t,'Lié par n° de fil — à vérifier sur le folio'))}
+  (S.cons||[]).slice(0,6).forEach(e=>add(e.t,'Vote : '+e.methods.size+' méthode(s) ('+[...e.methods.keys()].join('')+')'));
   S.dosSel.forEach(t=>add(t,'Ajouté'));
   return rows}
 /* ---------- pourquoi ---------- */
@@ -798,6 +818,60 @@ function drawPhoto(){const cv=document.getElementById('dcv'),msg=document.getEle
     S.marks.forEach((mk,i)=>{const x=mk.x*cv.width,y=mk.y*cv.height;c.lineWidth=3;c.strokeStyle='#f00';c.beginPath();c.arc(x,y,16,0,7);c.stroke();
       c.fillStyle='#fff';c.fillRect(x+18,y-12,26,22);c.strokeStyle='#000';c.lineWidth=1.5;c.strokeRect(x+18,y-12,26,22);c.fillStyle='#000';c.font='bold 15px Arial';c.textAlign='center';c.textBaseline='middle';c.fillText(S.maxRep+1+i,x+31,y-1)});
     msg.textContent='Photo de la bibliothèque : '+D.photos[S.photo.key].desc+(S.marks.length<S.prim.length?' — tous les CC ne sont pas repérés sur cette photo (la figure ne sera pas ajoutée automatiquement).':'')})}
+
+/* ---------- consensus multi-méthodes ---------- */
+const METH={A:'Traçage schéma (composant retenu)',B:'Traçage de tous les composants candidats',C:'Désignation du CC ↔ texte de la FTM',D:'CC cité dans la FTM',E:'Mémoire (cas similaires)',F:'Armoire + photo de la bibliothèque',G:'Isolement de la fonction (amont / propre)',H:'Rapprochement LCC'};
+function consensus(m){
+  const V=new Map(),T=S.title||'',NT=NORM(T),tt=tok(T);
+  const vote=(t,k,w,why)=>{if(!D.dev[t]&&!(ISO.ccInfo(t).n!==t))return;const e=V.get(t)||V.set(t,{t,methods:new Map(),score:0}).get(t);if(!e.methods.has(k)){e.methods.set(k,why);e.score+=w}};
+  const loc=(m.A&&m.A.armoire)||(m.comp&&D.dev[m.comp][2])||'';
+  (S.dosBase||[]).forEach(t=>vote(t,'A',3,'en série directe sur '+(m.comp||'le composant')));
+  const cands=(m.A&&m.A.composants||[]).map(c=>String(c.tag).replace(/^-/,'')).filter(t=>D.dev[t]).slice(0,4);
+  cands.forEach(c=>directCC(c).forEach(t=>vote(t,'B',2/Math.max(1,cands.length)*1.5,'alimente '+c)));
+  const quoted=[...T.matchAll(/«\s*([^»]+)»|"([^"]+)"/g)].map(x=>NORM(x[1]||x[2]));
+  for(const [t,d] of Object.entries(D.dev)){if(!/^\d{2}Q/.test(t)||!/coupe|disjoncteur/i.test(d[1]))continue;
+    const nm=NORM(d[0]);if(nm.length>=5&&NT.includes(nm))vote(t,'D',3,'la FTM cite « '+d[0]+' »');
+    if(loc&&d[2]!==loc)continue;const dt=tok(d[0]+' '+d[1]);if(!dt.length)continue;const sh=dt.filter(w=>tt.includes(w));const ov=sh.length/dt.length;
+    if(sh.length>=2&&ov>=.5)vote(t,'C',2*ov,'mots communs : '+sh.slice(0,4).join(', '));
+    else if(quoted.some(q=>q.length>3&&NORM(d[1]).includes(q)))vote(t,'C',2,'la ligne citée « '+q0(quoted)+' » figure dans sa description')}
+  similar(T,m.comp).forEach(x=>x.c.cc.forEach(t=>vote(t,'E',2*x.s,'cas du '+x.c.date+' ('+Math.round(x.s*100)+' %)')));
+  for(const e of V.values()){const i=ISO.ccInfo(e.t);if(loc&&i.l===loc){const f=findPhoto(i.n);if(f)e.methods.has('F')||(e.methods.set('F','même armoire ('+loc+') et CC repéré sur la photo'),e.score+=1)}}
+  if(m.R){m.R.own.forEach(t=>vote(t,'G',.8,'CC propre aux folios de la fonction'));m.R.up.slice(0,8).forEach(([t,a])=>{if(a.seeds.size/Math.max(1,m.R.loads.length)>=.5)vote(t,'G',1,'amont de '+a.seeds.size+'/'+m.R.loads.length+' composants de la fonction')})}
+  const lc=(S.lccm||[])[0];if(lc){const lt=tok(lc[0]+' '+lc[1]+' '+lc[2]);for(const e of V.values()){const i=ISO.ccInfo(e.t),dt=tok(i.n+' '+i.d),sh=dt.filter(w=>lt.includes(w));if(sh.length>=2)vote(e.t,'H',1,'LCC « '+lc[1]+' » : '+sh.slice(0,3).join(', '))}}
+  const arr=[...V.values()].sort((a,b)=>b.score-a.score||b.methods.size-a.methods.size);
+  return arr.slice(0,10)}
+const q0=q=>q.find(x=>x.length>3)||'';
+function consHtml(m){const C=S.cons||[];if(!C.length)return'<div class="warn">Aucune méthode n’a pu désigner un CC.</div>';
+  const top=C[0],sec=C[1],rel=top.methods.size>=3&&(!sec||top.score>=1.5*sec.score)?'élevée':top.methods.size>=2?'moyenne':'faible';
+  const diff=(S.dosBase||[]).length&&!(S.dosBase||[]).includes(top.t)&&top.score>(C.find(c=>S.dosBase.includes(c.t))||{score:0}).score*1.3;
+  let h='<div style="font-size:15px">Meilleur CC selon les méthodes : <b>'+esc(ISO.ccInfo(top.t).n)+'</b> <span class="mut">('+esc(top.t)+')</span> — <b>'+top.methods.size+'</b> méthode(s) sur '+Object.keys(METH).length+' concordent · fiabilité <b>'+rel+'</b></div>';
+  if(diff)h+='<div class="note">Les méthodes désignent plutôt <b>'+esc(ISO.ccInfo(top.t).n)+'</b> que le CC en série directe retenu au départ : comparez les deux sur le folio avant de valider.</div>';
+  if(sec&&top.methods.size===sec.methods.size&&top.score<1.2*sec.score)h+='<div class="note">Deux CC sont à égalité ou presque ('+esc(ISO.ccInfo(top.t).n)+' / '+esc(ISO.ccInfo(sec.t).n)+') : la FTM ne permet pas de trancher seule, choisissez d’après la figure.</div>';
+  h+='<div class="tw"><table><tr><th>CC</th><th>Score</th>'+Object.keys(METH).map(k=>'<th title="'+esc(METH[k])+'">'+k+'</th>').join('')+'<th>Détail</th></tr>'+C.slice(0,6).map(e=>'<tr><td><b>'+esc(ISO.ccInfo(e.t).n)+'</b><br><span class="mut">'+esc(e.t)+'</span></td><td>'+e.score.toFixed(1)+'</td>'+Object.keys(METH).map(k=>'<td>'+(e.methods.has(k)?'<span class="ok">✔</span>':'<span class="mut">·</span>')+'</td>').join('')+'<td class="mut">'+[...e.methods].map(([k,w])=>esc(k+' : '+w)).join('<br>')+'</td></tr>').join('')+'</table></div><div class="mut" style="font-size:12px;margin-top:4px">'+Object.entries(METH).map(([k,v])=>k+' = '+v).join(' · ')+'</div>';
+  return h}
+/* ---------- règles d’écriture + gras ciblé ---------- */
+const BK='ftm_bold';let BOLD={cc:true,rep:true,line:false,arm:false};try{Object.assign(BOLD,JSON.parse(localStorage.getItem(BK)||'{}'))}catch(e){}
+window.ftmRuns=function(verb){const st=S.st||steps();const runs=[];
+  const push=(t,b)=>{if(!t)return;const l=runs[runs.length-1];if(l&&l.b===b)l.t+=t;else runs.push({t,b})};
+  st.it.forEach((x,i)=>{if(i)push('\n',false);
+    push(verb+' le disjoncteur ',false);push(x.f.label,BOLD.cc);push(' ',false);push('Rep'+x.rep+'(Fig'+st.fig+')',BOLD.rep);
+    push(' de la ligne « ',false);push(x.line,BOLD.line);push(' » dans l’',false);push(x.loc,BOLD.arm);push(' du poste de conduite concerné.',false)});
+  return runs};
+function rulesHtml(st){if(!st.it.length)return'';const vs=new Set((S.verbs||[]).map(v=>NORM(v))),rows=[];
+  const ck=(ok,msg)=>rows.push('<div class="'+(ok?'ok':'err')+'">'+(ok?'✔ ':'✘ ')+esc(msg)+'</div>');
+  const L1=st.l1.split('\n'),L2=st.l2.split('\n');
+  ck(L1.length===L2.length&&L1.length===st.it.length,'Autant de « Déclencher » ('+L1.length+') que d’« Enclencher » ('+L2.length+') : remise sous tension complète.');
+  ck([...L1,...L2].every(x=>/^(Déclencher|Enclencher) /.test(x)),'Seuls les verbes « Déclencher » et « Enclencher » sont utilisés (jamais « Consigner / Déconsigner »).');
+  if(vs.size)ck(vs.has('declencher')&&vs.has('enclencher'),'Les deux verbes figurent dans la « Liste des verbes d’action » de la FTM.');
+  ck([...L1,...L2].every(x=>/[.]$/.test(x)),'Chaque phrase se termine par un point.');
+  ck([...L1,...L2].every(x=>/Rep\d+\(Fig\d+\)/.test(x)),'Chaque disjoncteur porte son repère au format RepN(FigN).');
+  ck([...L1,...L2].every(x=>/armoire/i.test(x)),'Le nom de l’armoire est indiqué.');
+  ck(![...L1,...L2].some(x=>/\s{2}|^\s|\s$/.test(x)),'Aucun espace superflu.');
+  const cons=(S.ops||[]).filter(o=>/consigner/i.test(o.tx));
+  if(cons.some(o=>!/risque [eé]lectrique/i.test(o.label)))rows.push('<div class="warn">⚠ Pictogramme « Risque électrique » absent sur l’étape de consignation (colonne AG) : à ajouter à la main, l’outil ne touche pas aux pictogrammes.</div>');
+  return rows.join('')}
+function boldHtml(){return '<div class="mut" style="font-size:13px;margin:6px 0">Mise en gras (seules les parties cochées sont en gras, le reste de la phrase reste normal) :</div><div class="row" style="gap:14px">'+[['cc','désignation du CC'],['rep','RepN(FigN)'],['line','nom de la ligne'],['arm','armoire']].map(([k,l])=>'<label style="display:flex;gap:6px;align-items:center;margin:0;font-size:13px;color:var(--tx);flex:0 0 auto"><input type="checkbox" class="dbold" data-k="'+k+'" style="width:auto"'+(BOLD[k]?' checked':'')+'>'+l+'</label>').join('')+'</div>'}
+function previewHtml(verb){return ftmRuns(verb).map(r=>r.b?'<b>'+esc(r.t)+'</b>':esc(r.t)).join('').replace(/\n/g,'<br>')}
 /* ---------- onglet ---------- */
 window.dosTab=function(p){
   const m=model();if(S.dosSelInit!==S.dosFor){S.dosSelInit=S.dosFor;applySel()}
@@ -820,21 +894,23 @@ window.dosTab=function(p){
   h+=rows.length?'<div class="tw"><table><tr><th></th><th>CC</th><th>Rôle</th><th>Armoire</th><th>Folio</th><th>Caisses</th><th>Origine</th></tr>'+rows.map(r=>'<tr><td><input type="checkbox" class="dcc" data-t="'+esc(r.t)+'" style="width:auto"'+(S.dosSel.has(r.t)?' checked':'')+'></td><td><b>'+esc(r.n)+'</b><br><span class="mut">'+esc(r.t)+'</span></td><td>'+esc(r.d)+'</td><td>'+esc(r.l)+(gl(r.l)?'<br><span class="mut">'+esc(gl(r.l).split(' / ')[0])+'</span>':'')+'</td><td>'+esc(r.f)+(r.p?' <span class="mut">p.'+r.p+'</span>':'')+'</td><td>'+esc(r.cars||'—')+'</td><td class="mut">'+esc(r.origin)+(r.cov?'<br>couverture '+esc(r.cov):'')+'</td></tr>').join('')+'</table></div>':'<div class="warn">Aucun CC identifié automatiquement : voir l’isolement ciblé plus bas.</div>';
   if(m.R&&m.R.dio.length+m.R.dset.size){const dl=[...new Set([...m.R.dio,...m.R.dset.keys()])].sort();h+='<details style="margin-top:8px"><summary class="mut">Diodes pouvant réalimenter la ligne ('+dl.length+')</summary><div class="tw"><table><tr><th>Diode</th><th>Rôle</th><th>Armoire</th></tr>'+dl.slice(0,25).map(t=>{const i=ISO.ccInfo(t);return'<tr><td><b>'+esc(i.n)+'</b> <span class="mut">'+esc(t)+'</span></td><td class="mut">'+esc(ISO.roleOf(t))+'</td><td>'+esc(i.l)+'</td></tr>'}).join('')+'</table></div></details>'}
   if(A&&A.alertes&&A.alertes.length)h+='<div class="note">'+A.alertes.slice(0,4).map(esc).join('<br>')+'</div>';
-  h+='</div><div class="card"><h2>4 · Pourquoi ces CC ? Que coupent-ils exactement ?</h2>'+whyHtml(m)+reasonHtml(m)+'</div>';
+  h+='</div><div class="card"><h2>4 · Vote de plusieurs méthodes d’analyse</h2>'+consHtml(m)+'</div><div class="card"><h2>5 · Pourquoi ces CC ? Que coupent-ils exactement ?</h2>'+whyHtml(m)+reasonHtml(m)+'</div>';
   const st=steps();S.st=st;
-  h+='<div class="card"><h2>5 · FTM à créer</h2>'+(st.it.length?'<pre class="mut" style="white-space:pre-wrap;margin:0 0 8px">'+esc(st.l1+'\n\n'+st.l2)+'</pre><div class="mut">Figure : Fig'+st.fig+' · tableau de suivi : indice '+esc(nextRev(S.lastRev))+' · rédacteur : '+esc($('#wr').value)+'</div>':'<div class="warn">Cochez au moins un CC.</div>')+
+  h+='<div class="card"><h2>6 · FTM à créer</h2>'+(st.it.length?'<div style="margin:0 0 8px;line-height:1.6">'+previewHtml('Déclencher')+'<br><br>'+previewHtml('Enclencher')+'</div>'+boldHtml()+'<div style="margin-top:8px">'+rulesHtml(st)+'</div><div class="mut">Figure : Fig'+st.fig+' · tableau de suivi : indice '+esc(nextRev(S.lastRev))+' · rédacteur : '+esc($('#wr').value)+'</div>':'<div class="warn">Cochez au moins un CC.</div>')+
    '<div class="row" style="margin-top:10px"><div style="flex:0 0 auto"><button id="dmk"'+(st.it.length?'':' disabled')+'>Créer la FTM corrigée (.xlsm)</button></div></div><div id="dgl" class="mut" style="margin-top:8px;white-space:pre-wrap"></div></div>';
-  h+='<div class="card"><h2>6 · Mémoire et apprentissage</h2><div id="dmem">'+memHtml(m)+'</div></div>';
+  h+='<div class="card"><h2>7 · Mémoire et apprentissage</h2><div id="dmem">'+memHtml(m)+'</div></div>';
   p.innerHTML=h;
   if(m.sys&&ISO.select(m.sys,m.fk,m.comp)){const o=document.getElementById('isoOut');if(o&&!o.dataset.dos){o.dataset.dos=1;o.innerHTML='<div class="note">Périmètre rempli automatiquement depuis la FTM : <b>'+esc(m.sys)+'</b>'+(fn?' › '+esc(fn):'')+(m.comp?' › '+esc(m.comp):'')+'. Cliquer sur « Calculer les CC » pour le détail complet.</div>'}}
   const sel=document.getElementById('dcomp');
-  if(sel)sel.onchange=()=>{S.dosComp=sel.value;const d=directCC(sel.value);S.dosBase=d.length?d:S.dosBase;S.dosSel=new Set(S.dosBase);applySel();dosTab(p)};
+  if(sel)sel.onchange=()=>{S.consSig=null;S.dosComp=sel.value;const d=directCC(sel.value);S.dosBase=d.length?d:S.dosBase;S.dosSel=new Set(S.dosBase);applySel();dosTab(p)};
   p.querySelectorAll('.dcc').forEach(cb=>cb.onchange=()=>{cb.checked?S.dosSel.add(cb.dataset.t):S.dosSel.delete(cb.dataset.t);applySel();dosTab(p)});
   const mk=document.getElementById('dmk');if(mk)mk.onclick=async()=>{mk.disabled=true;try{await makeFile(document.getElementById('dgl'))}finally{mk.disabled=false}};
+  p.querySelectorAll('.dbold').forEach(cb=>cb.onchange=()=>{BOLD[cb.dataset.k]=cb.checked;try{localStorage.setItem(BK,JSON.stringify(BOLD))}catch(e){}dosTab(p)});
   bindMem(p,m);drawPhoto()};
 document.getElementById('f').addEventListener('change',()=>{if(document.getElementById('f').files[0])document.getElementById('go').click()});
 })();
 </script>
+
 
 
 </body></html>
