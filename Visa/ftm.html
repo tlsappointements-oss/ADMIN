@@ -790,7 +790,7 @@ function model(){
   const comps=(A&&A.composants||[]).map(c=>({tag:String(c.tag).replace(/^-/,''),nom:c.nom})).filter(c=>D.dev[c.tag]);
   const key=A||S.concl;
   if(S.dosFor!==key){S.dosFor=key;S.caseId=null;S.dosComp=comps[0]?comps[0].tag:'';
-    S.dosBase=(S.prim||[]).map(f=>f.t);S.dosSel=new Set(S.dosBase);
+    S.dosBase=(window.CCMODE&&CCMODE.base(S))||(S.prim||[]).map(f=>f.t);S.dosSel=new Set(S.dosBase);
     const sm=similar(S.title,S.dosComp)[0];S.dosMem=sm||null;
     
     S.dosSelInit=null}
@@ -805,6 +805,7 @@ function model(){
     if(!(S.dosBase||[]).length&&S.cons[0]&&S.cons[0].methods.size>=2&&!S.dosSel.size){S.dosSel.add(S.cons[0].t);S.dosSelInit=null}}
   return mm}
 function ccRows(m){
+  if(window.CCMODE&&CCMODE.on(m)){const r0=CCMODE.rows(m);if(r0)return r0}
   const rows=[],seen=new Set();
   const add=(t,origin,cov)=>{if(seen.has(t))return;seen.add(t);const i=ISO.ccInfo(t);rows.push({t,n:i.n,d:i.d,l:i.l,f:i.f,p:i.p,cars:ISO.carsTxt(t),origin,cov:cov||''})};
   S.dosBase.forEach(t=>add(t,'Analyse FTM — en série directe sur le composant'));
@@ -1203,6 +1204,39 @@ function hook(){if(!window.VERDICT||VERDICT.__p)return;const r0=VERDICT.render;V
     if(!(P.ok&&!P.add.length)){const b=document.createElement('div');b.className='note';b.style.cssText='border:2px solid var(--err);margin:8px 0';b.innerHTML='<b class="err">Fiabilité plafonnée à 60 % :</b> la preuve d’isolement par voie d’alimentation est incomplète (voir tableau ci-dessous). Ne pas valider tel quel.';box.insertBefore(b,box.children[1]||null)}
     box.querySelectorAll('.padd').forEach(bt=>bt.onclick=()=>{S.dosSel.add(bt.dataset.t);dosApply();dosTab(document.getElementById('pane'))})}catch(e){const w=document.createElement('div');w.className='warn';w.textContent='Preuve d’isolement indisponible : '+(e.message||e);box.appendChild(w)}}}
 window.PROOF={run:proof,html:proofHtml,last:null,normLines};hook();
+})();
+
+</script>
+<script>
+/* ===== Mode « le composant est lui-même un disjoncteur » (remplacement / dépose d'un CC) ===== */
+(function(){
+const X=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let COM=new Set();try{COM=new Set(JSON.parse(document.getElementById('iso-data').textContent).common||[])}catch(e){}
+const cache=new Map();
+function info(c){if(cache.has(c))return cache.get(c);const srcs=new Map(),up=new Map();
+  try{for(const x of E.trace(c))for(const f of x.found)if(f.k==='SOURCE')srcs.set(f.t,f)}catch(e){}
+  srcs.forEach((sf,s)=>{try{for(const x of E.trace(s))for(const f of x.found)if(f.k==='CC'&&f.t!==c&&(f.dir==='feed'||f.dir==='unk')&&!COM.has(f.t)&&!up.has(f.t))up.set(f.t,sf.label)}catch(e){}});
+  const r={srcs:[...srcs.values()],up:[...up]};cache.set(c,r);return r}
+const on=m=>!!(m&&m.comp&&D.dev[m.comp]&&E.kind(m.comp)==='CC');
+const CCMODE={on,
+  base(S){const c=S.dosComp;return c&&D.dev[c]&&E.kind(c)==='CC'?[c]:null},
+  rows(m){const c=m.comp,I=info(c),rows=[],seen=new Set();
+    const add=(t,origin)=>{if(seen.has(t))return;seen.add(t);const i=ISO.ccInfo(t);rows.push({t,n:i.n,d:i.d,l:i.l,f:i.f,p:i.p,cars:ISO.carsTxt(t),origin,cov:''})};
+    add(c,'Composant à remplacer : à déclencher en premier (c’est lui le CC)');
+    I.up.slice(0,8).forEach(([t,s])=>add(t,'Facultatif — en amont de la source « '+s+' » qui alimente la ligne du disjoncteur ; à décider selon la procédure'));
+    (S.dosSel||new Set()).forEach(t=>add(t,'Ajouté'));return rows},
+  banner(m){const c=m.comp,d=D.dev[c],I=info(c);
+    return'<b>Le composant « '+X(c)+' '+X(d[0])+' » est lui-même un disjoncteur : la tâche est de le remplacer, pas de le faire alimenter par un autre CC.</b>'
+    +'<ol style="margin:6px 0 0 18px;padding:0"><li><b>À déclencher en premier : '+X(d[0])+' ('+X(c)+')</b> — il est pré-coché. L’ouvrir coupe tout ce qu’il alimente ('+X(d[1])+').</li>'
+    +'<li><b>Sa borne d’alimentation (côté amont) reste sous tension</b> tant que la ligne est alimentée. Les schémas montrent '+I.srcs.length+' source(s) sur cette ligne'+(I.srcs.length?' : '+I.srcs.slice(0,6).map(f=>X(f.label)+' ('+X(f.t)+')').join(', '):'')+'. Remplacer le disjoncteur sans tension à ses bornes impose de mettre ces sources hors tension selon la procédure approuvée (ou de protéger les bornes), et de vérifier l’absence de tension.</li>'
+    +'<li>'+(I.up.length?'Les CC en amont de ces sources trouvés dans les schémas sont listés ci-dessous <b>sans être cochés</b> : cochez ceux que votre procédure impose.':'Aucun CC en amont de ces sources n’a pu être établi dans les schémas : la mise hors tension de la ligne doit être définie par la procédure approuvée.')+'</li></ol>'}};
+window.CCMODE=CCMODE;
+/* onglet : bandeau d'explication ; le verdict « CC en série » ne s'applique pas dans ce mode */
+if(typeof dosTab==='function'){const _d=dosTab;window.dosTab=dosTab=function(p){const r=_d(p);try{const m=model();
+    const intent=/(remplac|d[eé]pos|pos[eé]|install|contr[oô]l|v[eé]rifi)\w*\s+(le |la |l[’'])?(micro[- ]?)?(disjoncteur|coupe[- ]circuit)/i.test(S.title||'');
+    let h='';if(on(m))h=CCMODE.banner(m);else if(intent)h='<b>La tâche porte sur un disjoncteur, mais le composant retenu n’est pas un CC.</b> Choisissez dans la liste « Composant » le repère du disjoncteur concerné (ex. 72Q25) : le tableau des CC à ouvrir sera alors recalculé en mode remplacement.';
+    if(h){const d=document.createElement('div');d.className='note';d.id='ccm';d.style.cssText='border:2px solid var(--ac);margin:8px 0';d.innerHTML=h;const old=document.getElementById('ccm');if(old)old.remove();p.insertBefore(d,p.firstChild)}}catch(e){}return r}}
+if(window.VERDICT&&!VERDICT.__c){const r0=VERDICT.render;VERDICT.__c=1;VERDICT.render=function(p,m){if(on(m)){const b=document.getElementById('vrd');if(b)b.innerHTML='<h2>5 bis · Verdict</h2><div class="note">Mode remplacement de disjoncteur : le score « CC en série avec le composant » ne s’applique pas, puisque le composant est lui-même le CC. Voir l’encadré en haut de l’onglet.</div>';return}r0(p,m)}}
 })();
 
 </script>
