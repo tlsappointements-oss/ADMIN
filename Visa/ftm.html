@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr"><head><meta charset="utf-8"><title>FTM Analyst v9 — analyse unifiée, remplissage et mémoire auto-correctrice</title>
+<html lang="fr"><head><meta charset="utf-8"><title>FTM Analyst v10 — analyse unifiée, remplissage et mémoire auto-correctrice</title>
 <meta name="claude:search" content="Outil d’analyse de fiches de tâche de maintenance (FTM) ferroviaires TGV : contrôle des règles de rédaction, comparaison avec la LCC, identification du système, du composant et du disjoncteur CC à déclencher en suivant les lignes des schémas HSD. Ressemble à un vérificateur de documentation de maintenance.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
@@ -1965,8 +1965,9 @@ function corpsRules(ops,cell,dmcOf,expected){ /* cell(row)->valeur courante ; dm
     else if(!leaf){want='';why='niveau intermédiaire (il a des sous-tâches) : on renseigne seulement le niveau le plus bas'}
     else if(sec===1){const e=expected===null?null:strip(expected);want=e?e:(cur?strip(cur):(e===null?null:''));why='mise en sécurité : jamais « Hors eau », uniquement les autres corps de métier'}
     else{want=expected;why='sous-tâche de plus bas niveau : à renseigner'}
-    const same=want===null?null:norm(want)===norm(cur);
-    return{row:o.row,no:o.no,leaf,sec,dmc,cur,want,why,ok:same===true,unknown:want===null,fix:(want!==null&&!same)?{val:want}:null}})}
+    const he=sec===1&&!main&&HE.test(cur),keep=!!cur&&!he,same=want===null?null:(keep?true:norm(want)===norm(cur));
+    const fx=(want!==null&&(!cur||he)&&norm(want)!==norm(cur)&&(want!==''||he))?{val:want}:null; /* v10 : on ne touche QUE aux cellules vides (et on retire « Hors eau » en mise en sécurité) */
+    return{row:o.row,no:o.no,leaf,sec,dmc,cur,want,why,ok:same===true,unknown:want===null,fix:fx}})}
 /* ---------- écriture XML sûre : jamais sur une cellule à formule ---------- */
 function setCellXml(xml,addr,val){const rn=+addr.replace(/\D/g,'');
   const rr=new RegExp('<row\\b[^>]*\\sr="'+rn+'"[^>]*?(?:/>|>[\\s\\S]*?</row>)');const m=rr.exec(xml);if(!m)return{xml,err:'ligne absente'};
@@ -2029,7 +2030,7 @@ card.innerHTML='<div class="hero" id="v9drop"><h2 style="margin:0 0 6px">Dépose
 +'<input type="file" id="v9z" accept=".xlsm,.xlsx,.zip" style="max-width:360px;margin:auto"><div id="v9pick" hidden style="max-width:360px;margin:10px auto 0"><label>FTM du ZIP</label><select id="v9sel"></select></div>'
 +'<div class="mut" style="margin-top:10px;font-size:13px">Rédacteur (auteur des fichiers) : <input id="v9wr" style="width:220px;display:inline-block;padding:4px 8px" value="'+esc(nm())+'"></div></div><div id="v9out"></div>';
 $('#v9wr').oninput=e=>{$('#wr').value=e.target.value};
-$('#st').textContent=($('#st').textContent||'')+' · v9';
+$('#st').textContent=($('#st').textContent||'')+' · v10';
 async function loadInput(buf,name){const dt=new DataTransfer();dt.items.add(new File([buf],name));$('#f').files=dt.files;V.last=null;$('#go').click()}
 $('#v9z').onchange=async e=>{const f=e.target.files[0];if(!f)return;V.Z=null;$('#v9pick').hidden=true;
   if(!/\.zip$/i.test(f.name)){await loadInput(await f.arrayBuffer(),f.name);return}
@@ -2130,6 +2131,17 @@ async function apply(){const msg=$('#v9msg');msg.innerHTML='<br>Génération…'
     if(($('#v9cc')||{}).checked&&window.EXIST&&EXIST.active()){const keep=S.buf;S.buf=r.data.buffer.slice(r.data.byteOffset,r.data.byteOffset+r.data.byteLength);S.out=null;
       try{await EXIST.make(document.createElement('div'))}finally{S.buf=keep}
       if(S.out&&S.out.data){const z=await JSZip.loadAsync(S.out.data);await setAuthor(z,nm());data=await z.generateAsync({type:'uint8array',compression:'DEFLATE'});fn=S.out.fn;note=' · mise en sécurité réécrite avec les CC ciblés, révision ajoutée'}else note=' · réécriture des CC non effectuée (rien à modifier)'}
+    /* v10 · passe finale unique : relit le fichier produit (lignes CC ajoutées comprises) et remplit seulement les Corps de métier vides */
+    try{const keepB=S.buf,keepF=S.fname,ab=data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength);
+      const dt=new DataTransfer();dt.items.add(new File([ab],fn));$('#f').files=dt.files;$('#go').click();
+      for(let i=0;i<80;i++){await new Promise(r=>setTimeout(r,150));if(S.buf&&S.buf!==keepB&&S.buf.byteLength===ab.byteLength&&S.ops)break}
+      const w3=XLSX.read(S.buf,{type:'array'}),T3=w3.Sheets['Tache de maintenance'],cc3=hdr(T3,/corps[_ ]?m[eé]tier/i,-1),dc3=hdr(T3,/no[_ ]?dessin/i,44),ops3=S.ops;
+      S.buf=keepB;S.fname=keepF;V.last=keepB;
+      if(cc3>=0&&V.trades&&V.trades.length&&ops3&&ops3.length){const cl=(c,r)=>{const x=T3[XLSX.utils.encode_cell({r:r-1,c})];return x&&x.v!==undefined?String(x.v):''};
+        const rl=corpsRules(ops3,r=>cl(cc3,r),r=>cl(dc3,r),V.trades.join(', ')),e3=rl.filter(k=>k.fix).map(k=>({sheet:'Tache de maintenance',addr:colL(cc3+1)+k.row,val:k.fix.val}));
+        if(e3.length){const r3=await patchFtm(JSZip,ab,e3,nm());data=r3.data;note+=' · Corps de métier : '+e3.length+' cellule(s) vide(s) ou ajoutée(s) remplie(s), cellules déjà remplies conservées'}
+        else note+=' · Corps de métier : rien à remplir (cellules déjà remplies conservées)'}}
+    catch(e){note+=' · passe Corps de métier non effectuée ('+(e.message||e)+')'}
     /* intégrité des formules */
     const f0=await fcount(S.buf),f1=await fcount(data),zz=await JSZip.loadAsync(S.buf),pT=await sheetPath(zz,'Tache de maintenance'),diff=Object.keys(f0).filter(k=>f0[k]!==f1[k]),others=diff.filter(k=>k!==pT),tot=Object.values(f0).reduce((a,b)=>a+b,0);
     V.items.filter(i=>i.kind==='ask').forEach(i=>{if(choice(i.id)==='keep'){LED['keep:'+i.f+'|'+i.cur+'|'+(i.exp.v!==undefined?i.exp.v:i.exp)]={v:'garder',src:'décision utilisateur',d:today()}}});lsave();
