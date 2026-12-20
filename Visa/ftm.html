@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr"><head><meta charset="utf-8"><title>FTM Analyst v9 — vérification, remplissage et mémoire auto-correctrice</title>
+<html lang="fr"><head><meta charset="utf-8"><title>FTM Analyst v9 — analyse unifiée, remplissage et mémoire auto-correctrice</title>
 <meta name="claude:search" content="Outil d’analyse de fiches de tâche de maintenance (FTM) ferroviaires TGV : contrôle des règles de rédaction, comparaison avec la LCC, identification du système, du composant et du disjoncteur CC à déclencher en suivant les lignes des schémas HSD. Ressemble à un vérificateur de documentation de maintenance.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
@@ -1955,16 +1955,18 @@ const DMC=/DMC-[A-Z0-9]{2,4}-[A-Z0-9]{3,4}-/i;
 function lccTrades(row,dict){if(!row||!row[7])return[];const out=[];
   String(row[7]).split(/-(?=[A-Z][^\/]*\/)/).forEach(p=>{const n=nz(p.split('/')[0]);if(!n)return;let fr=TR[n]||(n[0]+n.slice(1).toLowerCase());
     const hit=(dict||[]).find(d=>nz(d)===nz(fr)||nz(d).startsWith(nz(fr).slice(0,6)));if(hit)fr=hit;if(!out.includes(fr))out.push(fr)});return out}
-function corpsRules(ops,cell,dmcOf,expected){ /* cell(row)->valeur courante ; dmcOf(row)->texte colonne No_Dessin_Fiche_Tache */
-  return ops.map(o=>{const sec=+String(o.no).split('.')[0],leaf=!ops.some(p=>p.no.startsWith(o.no+'.')),dmc=DMC.test(dmcOf(o.row)||''),cur=(cell(o.row)||'').trim();
+function corpsRules(ops,cell,dmcOf,expected){ /* cell(row)->valeur courante ; dmcOf(row)->texte colonne No_Dessin_Fiche_Tâche ; expected : chaîne, '' ou null (inconnu) */
+  const HE=/hors[\s\-]*eau/i,split=t=>String(t||'').split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean),strip=t=>split(t).filter(x=>!HE.test(x)).join(', '),norm=t=>split(nz(t)).sort().join('|');
+  const hasDmc=o=>DMC.test(dmcOf(o.row)||'')||ops.some(p=>String(o.no).startsWith(p.no+'.')&&DMC.test(dmcOf(p.row)||''));
+  return ops.map(o=>{const sec=+String(o.no).split('.')[0],main=/^\d+$/.test(o.no),leaf=!ops.some(p=>String(p.no).startsWith(o.no+'.')),dmc=hasDmc(o),cur=(cell(o.row)||'').trim();
     let want,why;
-    if(sec===1){want='';why='mise en sécurité : on n’écrit pas'}
-    else if(dmc){want='';why='tâche induite (DMC dans No_Dessin_Fiche_Tâche) : on n’écrit pas'}
-    else if(!leaf){want='';why='tâche avec sous-tâches : on n’écrit que sur la dernière sous-tâche'}
-    else{want=expected;why='dernière sous-tâche : à renseigner'}
-    const same=want===null?null:nz(want).split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean).sort().join('|')===nz(cur).split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean).sort().join('|');
-    return{row:o.row,no:o.no,leaf,sec,dmc,cur,want,why,ok:same===true,unknown:want===null,
-      fix:(want!==null&&!same)?{val:want}:null}})}
+    if(main){want='';why='tâche principale : on ne la remplit pas'}
+    else if(dmc){want='';why='ligne associée à un DMC : aucun corps de métier'}
+    else if(!leaf){want='';why='niveau intermédiaire (il a des sous-tâches) : on renseigne seulement le niveau le plus bas'}
+    else if(sec===1){const e=expected===null?null:strip(expected);want=e?e:(cur?strip(cur):(e===null?null:''));why='mise en sécurité : jamais « Hors eau », uniquement les autres corps de métier'}
+    else{want=expected;why='sous-tâche de plus bas niveau : à renseigner'}
+    const same=want===null?null:norm(want)===norm(cur);
+    return{row:o.row,no:o.no,leaf,sec,dmc,cur,want,why,ok:same===true,unknown:want===null,fix:(want!==null&&!same)?{val:want}:null}})}
 /* ---------- écriture XML sûre : jamais sur une cellule à formule ---------- */
 function setCellXml(xml,addr,val){const rn=+addr.replace(/\D/g,'');
   const rr=new RegExp('<row\\b[^>]*\\sr="'+rn+'"[^>]*?(?:/>|>[\\s\\S]*?</row>)');const m=rr.exec(xml);if(!m)return{xml,err:'ligne absente'};
@@ -2083,13 +2085,22 @@ function run(){const out=$('#v9out'),wb=XLSX.read(S.buf,{type:'array'}),sh=wb.Sh
   IT.forEach(i=>{if(i.fix){i.id='f'+V.edits.length;V.edits.push(Object.assign({id:i.id,kind:i.kind},i.fix))}});
   /* figures */
   figures();V.fig.forEach(f=>{if(f.hit)facts['cc:'+f.t+':armoire']={v:f.hit.key,src:'bibliothèque de photos'}});
-  const fixed=learn(facts);V.items=IT;V.rules=rules;V.fixed=fixed;V.facts=facts;render()}
+  const fixed=learn(facts);V.flags={lcc:!!(S.lccm&&S.lccm[0]),suivi:!!sv,cols:cc>=0,cc:null,err:0};V.items=IT;V.rules=rules;V.fixed=fixed;V.facts=facts;render()}
 
-function render(){const out=$('#v9out'),IT=V.items,rules=V.rules||[];
+function overview(){const st=window.EXIST&&EXIST.state,c={err:0,warn:0,info:0};(S.lint||[]).forEach(x=>c[x.sev]++);let ccs=[],conf='',basis='';
+  if(st&&st.usable){ccs=st.final||[];conf=st.conf||'';basis='CC déjà écrits dans la FTM, contrôlés voie par voie sur les schémas'+(st.sufficient===false?' (jeu insuffisant : des CC sont à ajouter)':'')}
+  else if(S.prim&&S.prim.length){ccs=S.prim.map(p=>p.t).filter(Boolean);conf=(S.concl&&(S.concl.confiance||S.concl.conf))||'';basis='CC déduits du libellé de la tâche et des schémas'}
+  const f=V.flags||{};f.cc=ccs.length>0&&!/faible/i.test(String(conf));f.err=c.err===0;
+  const list=[['LCC rapprochée',f.lcc],['Suivi des reprises rapproché',f.suivi],['Colonnes du guide reconnues',f.cols],['CC identifiés avec confiance',f.cc],['Aucune erreur de rédaction',f.err]],score=Math.round(100*list.filter(x=>x[1]).length/list.length);
+  return{st,c,ccs,conf,basis,list,score}}
+function render(){const out=$('#v9out'),IT=V.items,rules=V.rules||[],O=overview();
   const auto=IT.filter(i=>i.kind==='auto'),ask=IT.filter(i=>i.kind==='ask'),ok=IT.filter(i=>i.kind==='ok'),man=IT.filter(i=>i.kind==='manual');
   const cAuto=V.edits.filter(e=>e.grp==='corps'&&e.kind==='auto'),cAsk=V.edits.filter(e=>e.grp==='corps'&&e.kind==='ask'),cOk=rules.filter(k=>k.ok).length;
   const nAuto=auto.length+cAuto.length,nAsk=ask.length+(cAsk.length?1:0);
-  let h='<div class="chips"><div class="chip"><b class="ok">'+(ok.length+cOk)+'</b><span>déjà conformes</span></div><div class="chip"><b class="info">'+nAuto+'</b><span>champs vides remplis automatiquement</span></div><div class="chip"><b class="warn">'+nAsk+'</b><span>à décider (garder ou remplacer)</span></div><div class="chip"><b class="err">'+V.fixed.length+'</b><span>anciens résultats corrigés en mémoire</span></div></div>';
+  let h='<div class="sec"><h3>Analyse de la tâche</h3><div class="it"><div><b>Disjoncteurs (CC)</b><small>'+esc(O.basis||'aucun CC identifié')+(O.conf?' · confiance '+esc(O.conf):'')+'</small></div><div>'+(O.ccs.length?O.ccs.map(t=>'<b>'+esc((D.dev[t]||[t])[0])+'</b>').join(' · '):'<span class="warn">Aucun CC trouvé : voir « Outils avancés ».</span>')+'</div><div></div></div>'
+  +'<div class="it"><div><b>Règles de rédaction</b><small>guide B13</small></div><div><span class="err">'+O.c.err+' erreur(s)</span> · <span class="warn">'+O.c.warn+' alerte(s)</span> · '+O.c.info+' remarque(s)'+((S.lint||[]).filter(x=>x.sev==='err').slice(0,4).map(x=>'<small>'+esc(x.loc)+' — '+esc(x.msg)+'</small>').join(''))+'</div><div></div></div>'
+  +'<div class="it"><div><b>Fiabilité globale</b><small>'+O.score+' %</small></div><div>'+O.list.map(x=>(x[1]?'<span class="ok">✔</span> ':'<span class="err">✖</span> ')+esc(x[0])).join('<br>')+'</div><div></div></div></div>'
+  +'<div class="chips"><div class="chip"><b class="ok">'+(ok.length+cOk)+'</b><span>déjà conformes</span></div><div class="chip"><b class="info">'+nAuto+'</b><span>champs vides remplis automatiquement</span></div><div class="chip"><b class="warn">'+nAsk+'</b><span>à décider (garder ou remplacer)</span></div><div class="chip"><b class="err">'+V.fixed.length+'</b><span>anciens résultats corrigés en mémoire</span></div></div>';
   if(auto.length||cAuto.length)h+='<div class="sec"><h3>Remplis automatiquement</h3><p>Ces champs étaient vides : je les remplis avec la LCC et les règles du guide.</p>'
     +auto.map(i=>'<div class="it"><div><b>'+esc(i.f)+'</b><small>'+esc(i.src)+'</small></div><div>→ <b>'+esc(i.fix.val)+'</b></div><div></div></div>').join('')
     +(cAuto.length?'<div class="it"><div><b>Corps_Metier_Pers_Tâche_G</b><small>guide de rédaction</small></div><div>→ <b>'+esc(V.trades.join(', '))+'</b> sur '+cAuto.length+' dernière(s) sous-tâche(s) : '+esc(cAuto.map(e=>e.addr).join(', '))+'</div><div></div></div>':'')+'</div>';
@@ -2102,26 +2113,34 @@ function render(){const out=$('#v9out'),IT=V.items,rules=V.rules||[];
   h+='<div class="sec"><details><summary>Déjà conformes ('+(ok.length+cOk)+')</summary>'+ok.map(i=>'<div class="it"><div>'+esc(i.f)+'</div><div>'+esc(i.cur)+(i.note?' <small>'+esc(i.note)+'</small>':'')+'</div><div class="ok">✔</div></div>').join('')+'<div class="mut" style="font-size:13px">Corps_Metier : '+cOk+' ligne(s) conforme(s) sur '+rules.length+'. Règle : vide en section 1, vide avec un DMC, vide si sous-tâches, rempli sur la dernière sous-tâche.</div></details>'
   +'<details><summary>Armoires et repères</summary><div id="v9fig"></div></details>'
   +'<details><summary>Ce que le système a appris</summary><div class="mut" style="font-size:13px">'+nFacts()+' faits en mémoire · '+(LED.__runs||0)+' vérification(s) · '+(LED.__fix||0)+' erreur(s) de mémoire corrigée(s).'+((LED.__j||[]).slice(-5).map(j=>'<br>'+esc(j.d)+' : '+esc(j.k)+' « '+esc(j.old)+' » → « '+esc(j.now)+' »').join(''))+'</div></details></div>'
-  +'<div style="margin:6px 0 16px"><button class="big" id="v9app">Générer la FTM corrigée</button> <span id="v9msg" class="mut"></span></div>';
+  +'<div style="margin:6px 0 16px">'+(window.EXIST&&EXIST.active()?'<label style="display:flex;gap:8px;align-items:center;margin-bottom:8px;color:var(--tx)"><input type="checkbox" id="v9cc" checked style="width:auto"> Réécrire aussi la mise en sécurité avec les CC ciblés (méthode v8, remplace la consignation globale)</label>':'')+'<button class="big" id="v9app">Générer la FTM corrigée</button> <span id="v9msg" class="mut"></span></div>';
   out.innerHTML=h;drawFigs();
   const k=$('#v9keep'),r=$('#v9rep');if(k){k.onclick=()=>out.querySelectorAll('input[value=keep]').forEach(x=>x.checked=true);r.onclick=()=>out.querySelectorAll('input[value=rep]').forEach(x=>x.checked=true)}
   $('#v9app').onclick=apply}
 const seg=id=>'<div class="seg"><label><input type="radio" name="d_'+id+'" value="keep" checked><span>Garder</span></label><label><input type="radio" name="d_'+id+'" value="rep"><span>Remplacer</span></label></div>';
 const choice=id=>{const x=document.querySelector('input[name="d_'+id+'"]:checked');return x?x.value:'keep'};
 
-async function apply(){const msg=$('#v9msg');
+async function fcount(buf){const z=await JSZip.loadAsync(buf),o={};for(const n of Object.keys(z.files))if(/^xl\/worksheets\/sheet\d+\.xml$/.test(n)){const x=await z.file(n).async('string');o[n]=(x.match(/<f[\s>\/]/g)||[]).length}return o}
+async function apply(){const msg=$('#v9msg');msg.innerHTML='<br>Génération…';
   const ed=V.edits.filter(e=>e.kind==='auto'||(e.grp==='corps'?choice('grpcorps')==='rep':choice(e.id)==='rep'));
   try{const r=await patchFtm(JSZip,S.buf,ed,nm()),ko=r.log.filter(l=>l.err);
+    /* relecture des cellules écrites */
+    const w2=XLSX.read(r.data,{type:'array'});let nOk=0,nBad=[];r.log.filter(l=>!l.err).forEach(l=>{const c=w2.Sheets[l.e.sheet]&&w2.Sheets[l.e.sheet][l.e.addr],v=c&&c.v!==undefined?String(c.v).trim():'';(nz(v)===nz(String(l.e.val))?nOk++:nBad.push(l.e.addr))});
+    let data=r.data,fn=S.fname,note='';
+    if(($('#v9cc')||{}).checked&&window.EXIST&&EXIST.active()){const keep=S.buf;S.buf=r.data.buffer.slice(r.data.byteOffset,r.data.byteOffset+r.data.byteLength);S.out=null;
+      try{await EXIST.make(document.createElement('div'))}finally{S.buf=keep}
+      if(S.out&&S.out.data){const z=await JSZip.loadAsync(S.out.data);await setAuthor(z,nm());data=await z.generateAsync({type:'uint8array',compression:'DEFLATE'});fn=S.out.fn;note=' · mise en sécurité réécrite avec les CC ciblés, révision ajoutée'}else note=' · réécriture des CC non effectuée (rien à modifier)'}
+    /* intégrité des formules */
+    const f0=await fcount(S.buf),f1=await fcount(data),zz=await JSZip.loadAsync(S.buf),pT=await sheetPath(zz,'Tache de maintenance'),diff=Object.keys(f0).filter(k=>f0[k]!==f1[k]),others=diff.filter(k=>k!==pT),tot=Object.values(f0).reduce((a,b)=>a+b,0);
     V.items.filter(i=>i.kind==='ask').forEach(i=>{if(choice(i.id)==='keep'){LED['keep:'+i.f+'|'+i.cur+'|'+(i.exp.v!==undefined?i.exp.v:i.exp)]={v:'garder',src:'décision utilisateur',d:today()}}});lsave();
-    const ext=(S.fname.match(/\.(xlsm|xlsx)$/i)||['','xlsm'])[1].toLowerCase(),mime=ext==='xlsm'?'application/vnd.ms-excel.sheet.macroEnabled.12':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-    const dl=(data,fn,t)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:t}));a.download=fn;a.textContent='⬇ '+fn;a.style.cssText='display:inline-block;margin:6px 14px 0 0;font-weight:600';msg.appendChild(a)};
-    msg.innerHTML='<br>'+(r.log.length-ko.length)+' cellule(s) écrite(s) · formules et macros intactes · auteur « '+esc(nm())+' »'+(ko.length?' · ignorées : '+ko.map(l=>esc(l.e.addr+' ('+l.err+')')).join(', '):'')+'<br>';
-    dl(r.data,S.fname,mime);
-    const Z=new JSZip();Z.file('ancien/'+S.fname,S.buf);Z.file('nouveau/'+S.fname,r.data);
+    const ext=(fn.match(/\.(xlsm|xlsx)$/i)||['','xlsm'])[1].toLowerCase(),mime=ext==='xlsm'?'application/vnd.ms-excel.sheet.macroEnabled.12':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const dl=(d,n,t)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([d],{type:t}));a.download=n;a.textContent='⬇ '+n;a.style.cssText='display:inline-block;margin:6px 14px 0 0;font-weight:600';msg.appendChild(a)};
+    msg.innerHTML='<br><b>Contrôles :</b> '+nOk+'/'+(nOk+nBad.length)+' cellules relues conformes'+(nBad.length?' <span class="err">(écart : '+esc(nBad.join(', '))+')</span>':'')+' · formules : '+(others.length?'<span class="err">'+others.length+' feuille(s) modifiée(s) — NE PAS UTILISER, signalez-le</span>':'<span class="ok">intactes dans toutes les feuilles hors « Tâche »</span> ('+tot+' au total avant)')+(diff.includes(pT)&&!(note.includes('mise en sécurité'))?' <span class="err">· feuille Tâche : nombre de formules changé</span>':'')+' · auteur « '+esc(nm())+' »'+esc(note)+(ko.length?' · ignorées : '+ko.map(l=>esc(l.e.addr+' ('+l.err+')')).join(', '):'')+'<br>';
+    dl(data,fn,mime);
+    const Z=new JSZip();Z.file('ancien/'+S.fname,S.buf);Z.file('nouveau/'+fn,data);
     if(V.Z)for(const n in V.Z.files){if(V.Z.files[n].dir||n===V.zpath)continue;Z.file(n,await V.Z.files[n].async('uint8array'))}
-    dl(await Z.generateAsync({type:'uint8array',compression:'DEFLATE'}),S.fname.replace(/\.(xlsm|xlsx)$/i,'')+'_ancien+nouveau.zip','application/zip')}
+    dl(await Z.generateAsync({type:'uint8array',compression:'DEFLATE'}),fn.replace(/\.(xlsm|xlsx)$/i,'')+'_ancien+nouveau.zip','application/zip')}
   catch(e){msg.innerHTML='<br><span class="err">Échec : '+esc(e.message||e)+'</span>'}}
-
 /* ---------- figures : rectangles rouges, Rep + Fig pour chaque CC ---------- */
 const NL=s=>nz(s).replace(/\s/g,''),NL2=s=>NL(s).replace(/[()\-]/g,'');
 function figures(){V.fig=[];const all=nz((S.ops||[]).map(o=>o.tx).join(' ')),found=[];
