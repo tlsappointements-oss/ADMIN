@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr"><head><meta charset="utf-8"><title>FTM Analyst v8 — cerveau, CC existants, fiabilité et mémoire</title>
+<html lang="fr"><head><meta charset="utf-8"><title>FTM Analyst v9 — vérification LCC/Suivi, règle Corps_Metier, figures, registre</title>
 <meta name="claude:search" content="Outil d’analyse de fiches de tâche de maintenance (FTM) ferroviaires TGV : contrôle des règles de rédaction, comparaison avec la LCC, identification du système, du composant et du disjoncteur CC à déclencher en suivant les lignes des schémas HSD. Ressemble à un vérificateur de documentation de maintenance.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
@@ -26,7 +26,7 @@ code,pre,textarea.o{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:
 .note{border-left:3px solid var(--warn);padding:6px 10px;margin:8px 0;color:var(--mut);font-size:13px}
 #fa{white-space:pre-line}h2{font-size:16px;margin:2px 0 8px}h3{font-size:14px;margin:14px 0 6px}
 </style></head><body>
-<header><h1>FTM Analyst <small id="st">chargement…</small></h1></header>
+<header><h1>FTM Analyst v9 <small id="st">chargement…</small></h1></header>
 <main>
 <div class="card"><div class="row">
 <div><label>FTM à analyser (.xlsm / .xlsx) — analyse automatique à l’import</label><input type="file" id="f" accept=".xlsm,.xlsx"></div>
@@ -1940,4 +1940,189 @@ restore().then(()=>loop());
 })();
 </script>
 
+<script>
+/* ===== v9 : VÉRIFICATION LCC / SUIVI DES REPRISES, RÈGLE Corps_Metier_Pers_Tâche_G, RECTANGLES ROUGES, ZIP/LRGV, REGISTRE AUTO-CORRECTIF ===== */
+(function(){
+const nz=s=>String(s==null?'':s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim();
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const xesc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const colN=a=>{let n=0;for(const ch of a.replace(/\d/g,''))n=n*26+ch.charCodeAt(0)-64;return n};
+const colL=n=>{let s='';while(n>0){const m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=Math.floor((n-1)/26)}return s};
+const TR={MECANICIAN:'Mécanicien',MECHANIC:'Mécanicien',ELECTRICIAN:'Électricien',ELECTRONICIAN:'Électronicien',WELDER:'Soudeur',PAINTER:'Peintre',DRIVER:'Conducteur'};
+const DMC=/DMC-[A-Z0-9]{2,4}-[A-Z0-9]{3,4}-/i;
+
+/* ---------- cœur : règles (pures, testables) ---------- */
+function lccTrades(row,dict){if(!row||!row[7])return[];const out=[];
+  String(row[7]).split(/-(?=[A-Z][^\/]*\/)/).forEach(p=>{const n=nz(p.split('/')[0]);if(!n)return;let fr=TR[n]||(n[0]+n.slice(1).toLowerCase());
+    const hit=(dict||[]).find(d=>nz(d)===nz(fr)||nz(d).startsWith(nz(fr).slice(0,6)));if(hit)fr=hit;if(!out.includes(fr))out.push(fr)});return out}
+function corpsRules(ops,cell,dmcOf,expected){ /* cell(row)->valeur courante ; dmcOf(row)->texte colonne No_Dessin_Fiche_Tache */
+  return ops.map(o=>{const sec=+String(o.no).split('.')[0],leaf=!ops.some(p=>p.no.startsWith(o.no+'.')),dmc=DMC.test(dmcOf(o.row)||''),cur=(cell(o.row)||'').trim();
+    let want,why;
+    if(sec===1){want='';why='mise en sécurité : on n’écrit pas'}
+    else if(dmc){want='';why='tâche induite (DMC dans No_Dessin_Fiche_Tâche) : on n’écrit pas'}
+    else if(!leaf){want='';why='tâche avec sous-tâches : on n’écrit que sur la dernière sous-tâche'}
+    else{want=expected;why='dernière sous-tâche : à renseigner'}
+    const same=want===null?null:nz(want).split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean).sort().join('|')===nz(cur).split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean).sort().join('|');
+    return{row:o.row,no:o.no,leaf,sec,dmc,cur,want,why,ok:same===true,unknown:want===null,
+      fix:(want!==null&&!same)?{val:want}:null}})}
+/* ---------- écriture XML sûre : jamais sur une cellule à formule ---------- */
+function setCellXml(xml,addr,val){const rn=+addr.replace(/\D/g,'');
+  const rr=new RegExp('<row\\b[^>]*\\sr="'+rn+'"[^>]*?(?:/>|>[\\s\\S]*?</row>)');const m=rr.exec(xml);if(!m)return{xml,err:'ligne absente'};
+  let row=m[0];if(/\/>$/.test(row.split('>')[0]+'>')&&!/<\/row>/.test(row))row=row.replace(/\/>$/,'></row>');
+  const cr=new RegExp('<c\\b[^>]*\\sr="'+addr+'"[^>]*?(?:/>|>[\\s\\S]*?</c>)'),cm=cr.exec(row);
+  const num=typeof val==='number',empty=val===''||val==null;
+  const mk=st=>empty?'<c r="'+addr+'"'+st+'/>':num?'<c r="'+addr+'"'+st+'><v>'+val+'</v></c>':'<c r="'+addr+'"'+st+' t="inlineStr"><is><t xml:space="preserve">'+xesc(val)+'</t></is></c>';
+  if(cm){if(/<f[\s>\/]/.test(cm[0]))return{xml,err:'cellule à formule : non modifiée'};
+    const s=/\ss="(\d+)"/.exec(cm[0].split('>')[0]);row=row.replace(cm[0],mk(s?' s="'+s[1]+'"':''))}
+  else{if(empty)return{xml,err:null};const n=colN(addr);let done=false;
+    row=row.replace(/<c\b[^>]*\sr="([A-Z]+)\d+"[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g,(c,L)=>{if(!done&&colN(L)>n){done=true;return mk('')+c}return c});
+    if(!done)row=row.replace('</row>',mk('')+'</row>')}
+  return{xml:xml.replace(m[0],row),err:null}}
+async function sheetPath(z,name){const wb=await z.file('xl/workbook.xml').async('string'),rel=await z.file('xl/_rels/workbook.xml.rels').async('string');
+  const m=new RegExp('<sheet\\b[^>]*name="'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'"[^>]*r:id="(rId\\d+)"').exec(wb);if(!m)return null;
+  const t=new RegExp('<Relationship\\b[^>]*Id="'+m[1]+'"[^>]*Target="([^"]+)"|<Relationship\\b[^>]*Target="([^"]+)"[^>]*Id="'+m[1]+'"').exec(rel);
+  return 'xl/'+(t[1]||t[2]).replace(/^\/?(xl\/)?/,'')}
+async function setAuthor(z,name){const p='docProps/core.xml';if(!z.file(p))return false;let x=await z.file(p).async('string');const n=xesc(name);
+  const put=tag=>{const r=new RegExp('<'+tag+'\\b([^>]*)>[\\s\\S]*?</'+tag+'>');const ns=tag==='dc:creator'?' xmlns:dc="http://purl.org/dc/elements/1.1/"':'';
+    x=r.test(x)?x.replace(r,(m,a)=>'<'+tag+a+'>'+n+'</'+tag+'>'):x.replace('</cp:coreProperties>','<'+tag+ns+'>'+n+'</'+tag+'></cp:coreProperties>')};
+  put('dc:creator');put('cp:lastModifiedBy');z.file(p,x);return true}
+async function patchFtm(JSZ,buf,edits,author){const z=await JSZ.loadAsync(buf),log=[],cache={};
+  for(const e of edits){const p=cache[e.sheet]!==undefined?cache[e.sheet]:(cache[e.sheet]=await sheetPath(z,e.sheet));
+    if(!p){log.push({e,err:'feuille introuvable'});continue}
+    const k='x:'+p;if(cache[k]===undefined)cache[k]=await z.file(p).async('string');
+    const r=setCellXml(cache[k],e.addr,e.val);cache[k]=r.xml;log.push({e,err:r.err})}
+  for(const k in cache)if(k.startsWith('x:'))z.file(k.slice(2),cache[k]);
+  if(author)await setAuthor(z,author);
+  return{data:await z.generateAsync({type:'uint8array',compression:'DEFLATE'}),log}}
+const V9core={nz,lccTrades,corpsRules,setCellXml,patchFtm,setAuthor,colN,colL,DMC};
+if(typeof window!=='undefined')window.V9core=V9core;
+if(typeof document==='undefined'||!document.querySelector||!document.querySelector('#srch'))return;
+
+/* ---------- registre auto-correctif ---------- */
+const LK='ftm_v9_ledger';let LED={};try{LED=JSON.parse(localStorage.getItem(LK)||'{}')}catch(e){}
+const lsave=()=>{try{localStorage.setItem(LK,JSON.stringify(LED))}catch(e){}};
+function ledgerCheck(facts){const bad=[];for(const k in facts){const o=LED[k];if(o&&o.v!==facts[k].v)bad.push({k,old:o,now:facts[k]})}return bad}
+function ledgerStore(facts){const d=new Date().toISOString().slice(0,10);for(const k in facts)if(!LED[k])LED[k]={v:facts[k].v,src:facts[k].src,d};lsave()}
+
+/* ---------- interface ---------- */
+const $=s=>document.querySelector(s);let V={edits:[],Z:null,zpath:null,fig:[]};
+const card=document.createElement('div');card.className='card';card.id='v9';
+card.innerHTML='<h2>Vérification v9 <span class="mut" style="font-weight:400;font-size:13px">(LCC · Suivi des reprises · Corps_Metier_Pers_Tâche_G · figures)</span></h2>'
++'<div class="row"><div><label>LRGV : FTM (.xlsm/.xlsx) ou dossier ZIP — charge la FTM dans l’analyse ci-dessus</label><input type="file" id="v9z" accept=".xlsm,.xlsx,.zip"></div>'
++'<div id="v9pick" hidden><label>FTM du ZIP</label><select id="v9sel"></select></div>'
++'<div style="flex:0 0 auto"><button id="v9run">Vérifier la FTM</button></div></div><div id="v9out" style="margin-top:10px"></div>';
+$('#srch').before(card);
+const nm=()=>($('#wr')&&$('#wr').value.trim())||'AOULAD ZEROUALI M.';
+async function loadInput(buf,name){const dt=new DataTransfer();dt.items.add(new File([buf],name));$('#f').files=dt.files;$('#go').click()}
+$('#v9z').onchange=async e=>{const f=e.target.files[0];if(!f)return;V.Z=null;$('#v9pick').hidden=true;
+  if(!/\.zip$/i.test(f.name)){await loadInput(await f.arrayBuffer(),f.name);return}
+  V.Z=await JSZip.loadAsync(await f.arrayBuffer());V.zname=f.name;const l=Object.keys(V.Z.files).filter(n=>/\.xls[xm]$/i.test(n)&&!/(^|\/)~\$/.test(n));
+  if(!l.length){$('#v9out').innerHTML='<div class="err">Aucune FTM .xlsm/.xlsx dans le ZIP.</div>';return}
+  $('#v9sel').innerHTML=l.map(n=>'<option>'+esc(n)+'</option>').join('');$('#v9pick').hidden=l.length<2;
+  const go=async()=>{V.zpath=$('#v9sel').value;await loadInput(await V.Z.file(V.zpath).async('arraybuffer'),V.zpath.split('/').pop())};$('#v9sel').onchange=go;await go()};
+
+function hdr(ws,re,fb){if(!ws||!ws['!ref'])return fb;const rg=XLSX.utils.decode_range(ws['!ref']);
+  for(let r=0;r<Math.min(rg.e.r,20);r++)for(let c=0;c<=rg.e.c;c++){const x=ws[XLSX.utils.encode_cell({r,c})];if(x&&typeof x.v==='string'&&re.test(x.v))return c}return fb}
+const tokset=s=>new Set(nz(s).split(/[^A-Z0-9]+/).filter(w=>w.length>2));
+const jac=(a,b)=>{let i=0;a.forEach(w=>b.has(w)&&i++);return i/Math.max(1,a.size+b.size-i)};
+function suiviMatch(title){let best=null,T=tokset(title);let B=[];try{B=JSON.parse(document.getElementById('suivi-data').textContent)}catch(e){}
+  for(const r of B){const s=jac(T,tokset(r[0]));if(!best||s>best.s)best={s,r}}return best&&best.s>=.5?best:null}
+
+$('#v9run').onclick=async()=>{const out=$('#v9out');
+  if(!S.buf||!S.ops){out.innerHTML='<div class="warn">Chargez d’abord une FTM (champ ci-dessus ou « FTM à analyser » puis Analyser).</div>';return}
+  const wb=XLSX.read(S.buf,{type:'array'}),sh=wb.Sheets,T=sh['Tache de maintenance'],R=sh['Récapitulatif'],items=[];V.edits=[];
+  const g=(s,a)=>{const c=sh[s]&&sh[s][a];return c&&c.v!==undefined?String(c.v).trim():''};
+  const add=(f,ftm,exp,st,src,fix,note)=>items.push({f,ftm,exp,st,src,fix,note});
+  const m=(S.lccm&&S.lccm[0])||null,title=g('Entete','A7')||g('Récapitulatif','J5')||S.title||'';const facts={};
+  /* 1 · LCC */
+  if(!m)add('Tâche LCC','—','—','manual','LCC','','Aucune tâche LCC identifiée : champs LCC non vérifiables. Ne rien modifier automatiquement.');
+  else{add('Tâche LCC',m[0]+' '+m[1],'—','info','LCC '+D.lccdate,null,'Correspondance retenue (vérifiez qu’elle est bien la vôtre).');
+    const x4=parseFloat(String(g('Récapitulatif','X4')).replace(',','.')),h=+m[3];
+    if(!x4)add('Durée (X4)',g('Récapitulatif','X4')||'vide',h+' h','miss','LCC',{sheet:'Récapitulatif',addr:'X4',val:h},'Valeur absente ou nulle.');
+    else if(Math.abs(x4-h)<.011||Math.abs(x4-h*60)<.6)add('Durée (X4)',x4,h+' h','ok','LCC');
+    else add('Durée (X4)',x4,h+' h','diff','LCC',{sheet:'Récapitulatif',addr:'X4',val:h},'Écart avec la LCC (vérifiez l’unité de la cellule avant de corriger).');
+    const cod=String(m[5]).split(':')[0].trim(),gc=g('Récapitulatif','G17');
+    if(!gc)add('Condition (G17)','vide',m[5],'miss','LCC',{sheet:'Récapitulatif',addr:'G17',val:m[5]});
+    else if(nz(gc).includes(nz(cod))||nz(gc).includes(nz(m[5])))add('Condition (G17)',gc,m[5],'ok','LCC');
+    else add('Condition (G17)',gc,m[5],'diff','LCC',null,'Libellé différent : décision manuelle (libellé normalisé du dictionnaire de données).');
+    const dict=[];const DD=sh['Dictionnaire de données'];if(DD)for(const k in DD)if(k[0]!=='!'&&typeof DD[k].v==='string'&&DD[k].v.length<30)dict.push(DD[k].v.trim());
+    const tr=lccTrades(m,dict);V.trades=tr;const a44=g('Récapitulatif','A44'),u44=g('Récapitulatif','U44');
+    const cs=a=>nz(a).split(/[,;\n\/]+/).map(x=>x.trim()).filter(Boolean).sort().join('|');
+    if(!a44)add('Corps de métier (A44)','vide',tr.join(', '),'miss','LCC',{sheet:'Récapitulatif',addr:'A44',val:tr.join(', ')});
+    else if(cs(a44)===cs(tr.join(',')))add('Corps de métier (A44)',a44,tr.join(', '),'ok','LCC');
+    else add('Corps de métier (A44)',a44,tr.join(', '),'diff','LCC',{sheet:'Récapitulatif',addr:'A44',val:tr.join(', ')});
+    if(!u44||u44==='0')add('Nb personnel (U44)','vide','≥ '+tr.length,'miss','LCC',null,'Valeur non déductible de la LCC (nombre simultané) : à renseigner par vous.');
+    else if(+u44<tr.length)add('Nb personnel (U44)',u44,'≥ '+tr.length,'diff','LCC',null,'Moins de personnes que de corps de métier : à vérifier.');
+    else add('Nb personnel (U44)',u44,'≥ '+tr.length,'ok','LCC');
+    const rtxt=nz(Object.keys(R||{}).filter(k=>k[0]!=='!').map(k=>R[k].v).join(' | '));
+    [...String(m[6]).matchAll(/(?:^|-)([^\/]+)\/([\d.,]+)EUR\/([\d.,]+)(?=-|$)/g)].slice(0,40).forEach(a=>{const n=nz(a[1]);if(n.length>3&&!rtxt.includes(n))add('Article LCC absent',' —',a[1].trim()+' × '+a[3],'miss','LCC',null,'Absent du Récapitulatif : à ajouter si utilisé (pas de correction automatique).')});
+    facts['lcc:'+nz(m[0]+' '+m[1])+':duree']={v:h,src:'LCC '+D.lccdate};facts['lcc:'+nz(m[0]+' '+m[1])+':corps']={v:tr.join(', '),src:'LCC '+D.lccdate}}
+  /* 2 · Suivi des reprises */
+  const sv=suiviMatch(title);
+  if(!sv)add('Suivi des reprises','—','—','manual','Suivi','','Aucune ligne de suivi assez proche du titre (similarité < 50 %).');
+  else{const r=sv.r;add('Suivi des reprises',r[0]+' ('+r[3]+')','—','info','Suivi',null,'Similarité '+Math.round(sv.s*100)+' % · commodité : '+r[1]);
+    const all=nz(S.ops.map(o=>o.tx).join(' '));[...new Set(String(r[4]||'').match(/CC[-\w()\/]*/g)||[])].forEach(c=>{
+      if(all.includes(nz(c)))add('CC demandé au suivi',c,c,'ok','Suivi');else add('CC demandé au suivi','absent',c,'miss','Suivi',null,'Cité dans la remarque du suivi mais absent des opérations.')})}
+  /* 3 · Corps_Metier_Pers_Tâche_G */
+  const cc=hdr(T,/corps[_ ]?m[eé]tier/i,-1),dc=hdr(T,/no[_ ]?dessin/i,44);
+  const cell=r=>{const x=T[XLSX.utils.encode_cell({r:r-1,c:cc})];return x&&x.v!==undefined?String(x.v):''},dmcOf=r=>{const x=T[XLSX.utils.encode_cell({r:r-1,c:dc})];return x&&x.v!==undefined?String(x.v):''};
+  let rules=[];if(cc<0)add('Colonne Corps_Metier_Pers_Tâche_G','introuvable','—','manual','FTM',null,'En-tête non reconnu dans « Tache de maintenance » : règle non vérifiée.');
+  else{const exp=V.trades&&V.trades.length?V.trades.join(', '):null;rules=corpsRules(S.ops,cell,dmcOf,exp);
+    rules.forEach(k=>{if(k.fix)V.edits.push({id:'c'+k.row,sheet:'Tache de maintenance',addr:colL(cc+1)+k.row,val:k.fix.val})})}
+  const dbg=S.ops.filter(o=>/\b(\d+|deux|trois|quatre)\s+(m[eé]canicien|[eé]lectricien)s?\b/i.test(o.tx));
+  dbg.forEach(o=>add('Texte opération §'+o.no,o.tx.slice(0,60)+'…','sans métier ni nombre','diff','Guide §2.9.3.2',null,'Ne pas mentionner le métier ou le nombre de personnes dans la description (à corriger à la main).'));
+  /* 4 · registre : contradictions avec des résultats antérieurs */
+  const bad=ledgerCheck(facts);
+  /* 5 · figures : rectangles rouges */
+  figures();
+  /* rendu */
+  const tag={ok:'<span class="b ok">conforme</span>',diff:'<span class="b err">différent</span>',miss:'<span class="b warn">manquant</span>',manual:'<span class="b info">manuel</span>',info:'<span class="b info">info</span>'};
+  items.forEach(i=>{if(i.fix){i.fix.id='f'+V.edits.length;V.edits.push(Object.assign({id:i.fix.id},i.fix))}});
+  let h='<h3>1 · Champs de la FTM comparés à la LCC et au Suivi des reprises</h3><div class="tw"><table><tr><th></th><th>Champ</th><th>Dans la FTM</th><th>Attendu</th><th>Source</th><th>Rectifier ?</th></tr>'
+  +items.map(i=>'<tr><td>'+tag[i.st]+'</td><td>'+esc(i.f)+'</td><td>'+esc(i.ftm)+'</td><td>'+esc(i.exp)+'</td><td>'+esc(i.src)+'</td><td>'+(i.fix?'<label><input type="checkbox" class="v9c" data-id="'+i.fix.id+'" checked style="width:auto"> corriger → <b>'+esc(i.fix.val)+'</b></label>':'<span class="mut">ne pas modifier automatiquement</span>')+(i.note?'<div class="mut" style="font-size:12px">'+esc(i.note)+'</div>':'')+'</td></tr>').join('')+'</table></div>';
+  if(rules.length){const nb=rules.filter(k=>k.fix).length,okc=rules.filter(k=>k.ok).length;
+    h+='<h3>2 · Corps_Metier_Pers_Tâche_G — '+okc+' conformes, '+nb+' à rectifier</h3><div class="mut" style="font-size:13px">Règle : vide en section 1 (mise en sécurité), vide si DMC dans No_Dessin_Fiche_Tâche, vide si la tâche a des sous-tâches ; rempli (même cellule, tous les métiers) sur la dernière sous-tâche.</div>'
+    +'<div class="tw"><table><tr><th>§</th><th>Actuel</th><th>Attendu</th><th>Règle appliquée</th><th></th></tr>'+rules.map(k=>'<tr><td>'+esc(k.no)+'</td><td>'+esc(k.cur||'—')+'</td><td>'+(k.unknown?'<span class="mut">LCC inconnue</span>':esc(k.want||'(vide)'))+'</td><td class="mut">'+esc(k.why)+'</td><td>'+(k.ok?'<span class="b ok">ok</span>':k.fix?'<label><input type="checkbox" class="v9c" data-id="c'+k.row+'" checked style="width:auto"> corriger</label>':'<span class="b info">à saisir</span>')+'</td></tr>').join('')+'</table></div>'}
+  if(bad.length)h+='<h3 class="err">3 · Résultats antérieurs contredits par les données actuelles</h3><div class="tw"><table><tr><th>Fait</th><th>Ancienne valeur</th><th>Valeur actuelle</th><th></th></tr>'+bad.map((b,i)=>'<tr><td>'+esc(b.k)+'</td><td>'+esc(b.old.v)+' <span class="mut">('+esc(b.old.src)+', '+esc(b.old.d)+')</span></td><td>'+esc(b.now.v)+' <span class="mut">('+esc(b.now.src)+')</span></td><td><button class="s v9d" data-k="'+esc(b.k)+'">Supprimer l’ancienne valeur</button></td></tr>').join('')+'</table></div>';
+  else h+='<div class="mut" style="margin-top:8px">Registre : aucune contradiction avec les résultats précédents ('+Object.keys(LED).length+' faits mémorisés).</div>';
+  h+='<div id="v9fig"></div><div style="margin:12px 0;display:flex;gap:8px;flex-wrap:wrap"><button id="v9all" class="s">Tout cocher</button><button id="v9none" class="s">Tout décocher</button><button id="v9app">Générer la FTM corrigée</button></div><div id="v9msg" class="mut"></div>';
+  out.innerHTML=h;V.facts=facts;drawFigs();
+  out.querySelectorAll('.v9d').forEach(b=>b.onclick=()=>{delete LED[b.dataset.k];ledgerStore({[b.dataset.k]:facts[b.dataset.k]});b.closest('tr').remove()});
+  $('#v9all').onclick=()=>out.querySelectorAll('.v9c').forEach(c=>c.checked=true);$('#v9none').onclick=()=>out.querySelectorAll('.v9c').forEach(c=>c.checked=false);
+  $('#v9app').onclick=apply;ledgerStore(facts)};
+
+async function apply(){const sel=new Set([...document.querySelectorAll('.v9c')].filter(c=>c.checked).map(c=>c.dataset.id)),ed=V.edits.filter(e=>sel.has(e.id));
+  const msg=$('#v9msg');if(!ed.length)ed.length=0;
+  try{const r=await patchFtm(JSZip,S.buf,ed,nm()),ok=r.log.filter(l=>!l.err).length,ko=r.log.filter(l=>l.err);
+    const base=S.fname.replace(/\.(xlsm|xlsx)$/i,''),ext=(S.fname.match(/\.(xlsm|xlsx)$/i)||['','xlsm'])[1].toLowerCase();
+    const mime=ext==='xlsm'?'application/vnd.ms-excel.sheet.macroEnabled.12':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const dl=(data,fn,t)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:t}));a.download=fn;a.textContent=fn;a.style.marginRight='12px';msg.appendChild(a)};
+    msg.innerHTML=ok+' modification(s) appliquée(s) ; formules et macros non touchées ; auteur : « '+esc(nm())+' ». '+(ko.length?'<div class="warn">Ignorées : '+ko.map(l=>esc(l.e.addr+' ('+l.err+')')).join(', ')+'</div>':'')+'<br>';
+    dl(r.data,S.fname,mime);
+    const Z=new JSZip();Z.file('ancien/'+S.fname,S.buf);Z.file('nouveau/'+S.fname,r.data);
+    if(V.Z)for(const n in V.Z.files){if(V.Z.files[n].dir||n===V.zpath)continue;Z.file(n,await V.Z.files[n].async('uint8array'))}
+    const zb=await Z.generateAsync({type:'uint8array',compression:'DEFLATE'});dl(zb,base+'_ancien+nouveau.zip','application/zip')}
+  catch(e){msg.innerHTML='<span class="err">Échec : '+esc(e.message||e)+'</span>'}}
+
+/* ---------- figures : rectangles rouges, Rep + Fig pour chaque CC ---------- */
+const NL=s=>nz(s).replace(/\s/g,''),NL2=s=>NL(s).replace(/[()\-]/g,'');
+function figures(){V.fig=[];const all=nz((S.ops||[]).map(o=>o.tx).join(' ')),found=[];
+  for(const t in D.dev){let k='';try{k=E.kind(t)}catch(e){}if(k!=='CC')continue;const n=nz(D.dev[t][0]);if(n.length>=4&&all.includes(n))found.push(t)}
+  let rep=S.maxRep||0;const keys=[];
+  found.forEach(t=>{const n=NL(D.dev[t][0]),n2=NL2(D.dev[t][0]);let b=null;
+    for(const key in D.photos)for(const [ln,x,y,c,src] of D.photos[key].labels){const L=NL(ln);if(L===n||NL2(ln)===n2){const s=(src==='manuel'?2:1)*c;if(!b||s>b.s)b={key,x,y,s}}}
+    if(b&&!keys.includes(b.key))keys.push(b.key);V.fig.push({t,name:D.dev[t][0],hit:b})});
+  V.fig.forEach(f=>{rep++;f.rep=rep;f.fig=f.hit?(S.maxFig||0)+1+keys.indexOf(f.hit.key):null});V.keys=keys}
+function drawFigs(){const el=$('#v9fig');if(!V.fig.length){el.innerHTML='';return}
+  let h='<h3>4 · Armoire : CC cités dans la FTM, repérés par un rectangle rouge</h3><div class="tw"><table><tr><th>CC</th><th>Rep</th><th>Fig</th><th>Armoire / image</th></tr>'
+  +V.fig.map(f=>'<tr><td>'+esc(f.name)+'</td><td>'+(f.hit?'Rep'+f.rep:'—')+'</td><td>'+(f.hit?'Fig'+f.fig:'—')+'</td><td>'+(f.hit?esc(D.photos[f.hit.key].desc):'<span class="warn">pas d’image disponible : repère à placer à la main</span>')+'</td></tr>').join('')+'</table></div>';
+  h+=V.keys.map((k,i)=>'<div style="margin:8px 0"><b>Fig'+((S.maxFig||0)+1+i)+'</b> — '+esc(D.photos[k].desc)+'<br><canvas id="v9cv'+i+'" style="max-width:100%;border:1px solid var(--bd)"></canvas><br><button class="s" data-i="'+i+'">Télécharger l’image</button></div>').join('');
+  el.innerHTML=h;
+  V.keys.forEach((k,i)=>{const P=D.photos[k],im=new Image();im.onload=()=>{const cv=$('#v9cv'+i);cv.width=P.w;cv.height=P.h;const c=cv.getContext('2d');c.drawImage(im,0,0,P.w,P.h);
+    const rw=P.w*.12,rh=Math.max(18,P.h*.022);c.lineWidth=Math.max(3,P.w/250);c.strokeStyle='#e00';c.fillStyle='#e00';c.font='bold '+Math.max(14,P.w/42)+'px Arial';
+    V.fig.filter(f=>f.hit&&f.hit.key===k).forEach(f=>{const x=f.hit.x*P.w,y=f.hit.y*P.h;c.strokeRect(x-rw/2,y-rh/2,rw,rh);c.fillText('Rep'+f.rep,x-rw/2,y-rh/2-6)})};
+    im.src='data:image/jpeg;base64,'+P.jpg});
+  el.querySelectorAll('button[data-i]').forEach(b=>b.onclick=()=>$('#v9cv'+b.dataset.i).toBlob(bl=>{const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download='Fig'+((S.maxFig||0)+1+(+b.dataset.i))+'.png';a.click()}))}
+})();
+</script>
 </body></html>
