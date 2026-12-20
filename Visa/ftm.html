@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr"><head><meta charset="utf-8"><title>FTM Analyst v9 — vérification LCC/Suivi, règle Corps_Metier, figures, registre</title>
+<html lang="fr"><head><meta charset="utf-8"><title>FTM Analyst v9 — vérification, remplissage et mémoire auto-correctrice</title>
 <meta name="claude:search" content="Outil d’analyse de fiches de tâche de maintenance (FTM) ferroviaires TGV : contrôle des règles de rédaction, comparaison avec la LCC, identification du système, du composant et du disjoncteur CC à déclencher en suivant les lignes des schémas HSD. Ressemble à un vérificateur de documentation de maintenance.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
@@ -1998,111 +1998,129 @@ const V9core={nz,lccTrades,corpsRules,setCellXml,patchFtm,setAuthor,colN,colL,DM
 if(typeof window!=='undefined')window.V9core=V9core;
 if(typeof document==='undefined'||!document.querySelector||!document.querySelector('#srch'))return;
 
-/* ---------- registre auto-correctif ---------- */
+/* ---------- registre : faits appris, décisions, corrections de mémoire ---------- */
 const LK='ftm_v9_ledger';let LED={};try{LED=JSON.parse(localStorage.getItem(LK)||'{}')}catch(e){}
 const lsave=()=>{try{localStorage.setItem(LK,JSON.stringify(LED))}catch(e){}};
-function ledgerCheck(facts){const bad=[];for(const k in facts){const o=LED[k];if(o&&o.v!==facts[k].v)bad.push({k,old:o,now:facts[k]})}return bad}
-function ledgerStore(facts){const d=new Date().toISOString().slice(0,10);for(const k in facts)if(!LED[k])LED[k]={v:facts[k].v,src:facts[k].src,d};lsave()}
+const today=()=>new Date().toISOString().slice(0,10);
+function learn(facts){const fixed=[];
+  for(const k in facts){const o=LED[k],n=facts[k];
+    if(o&&String(o.v)!==String(n.v)){fixed.push({k,old:o,now:n,why:'« '+o.v+' » ('+o.src+', '+o.d+') est contredit par '+n.src+' : « '+n.v+' ». Ancienne valeur supprimée.'});
+      LED.__j=(LED.__j||[]).concat([{d:today(),k,old:o.v,now:n.v}]).slice(-200);LED.__fix=(LED.__fix||0)+1}
+    LED[k]={v:n.v,src:n.src,d:today()}}
+  LED.__runs=(LED.__runs||0)+1;lsave();return fixed}
+const nFacts=()=>Object.keys(LED).filter(k=>k[0]!=='_').length;
 
-/* ---------- interface ---------- */
-const $=s=>document.querySelector(s);let V={edits:[],Z:null,zpath:null,fig:[]};
-const card=document.createElement('div');card.className='card';card.id='v9';
-card.innerHTML='<h2>Vérification v9 <span class="mut" style="font-weight:400;font-size:13px">(LCC · Suivi des reprises · Corps_Metier_Pers_Tâche_G · figures)</span></h2>'
-+'<div class="row"><div><label>LRGV : FTM (.xlsm/.xlsx) ou dossier ZIP — charge la FTM dans l’analyse ci-dessus</label><input type="file" id="v9z" accept=".xlsm,.xlsx,.zip"></div>'
-+'<div id="v9pick" hidden><label>FTM du ZIP</label><select id="v9sel"></select></div>'
-+'<div style="flex:0 0 auto"><button id="v9run">Vérifier la FTM</button></div></div><div id="v9out" style="margin-top:10px"></div>';
-$('#srch').before(card);
+/* ---------- mise en page ---------- */
+const css=document.createElement('style');css.textContent='#v9{padding:0;border:0;background:none}#v9 .hero{border:2px dashed var(--bd);border-radius:14px;padding:26px;text-align:center;background:var(--card)}#v9 .hero.on{border-color:var(--ac)}'
++'#v9 .chips{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}#v9 .chip{border:1px solid var(--bd);border-radius:12px;padding:12px 14px;background:var(--card)}#v9 .chip b{display:block;font-size:26px;line-height:1.1}#v9 .chip span{font-size:12px;color:var(--mut)}'
++'#v9 .sec{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:6px 16px 12px;margin-bottom:12px}#v9 .sec>h3{margin:12px 0 2px;font-size:15px}#v9 .sec>p{margin:0 0 6px;color:var(--mut);font-size:13px}'
++'#v9 .it{display:grid;grid-template-columns:1.1fr 2fr auto;gap:10px;padding:9px 0;border-top:1px solid var(--bd);align-items:center;font-size:13.5px}#v9 .it small{display:block;color:var(--mut);font-size:12px}#v9 .seg{display:flex;gap:0}#v9 .seg label{margin:0;padding:5px 11px;border:1px solid var(--bd);cursor:pointer;color:var(--tx);font-size:13px}#v9 .seg label:first-child{border-radius:8px 0 0 8px}#v9 .seg label:last-child{border-radius:0 8px 8px 0;border-left:0}#v9 .seg input{display:none}#v9 .seg input:checked+span{font-weight:700;color:var(--ac)}'
++'#v9 .big{font-size:15px;padding:11px 22px}#v9 details>summary{cursor:pointer;padding:8px 0;font-weight:600}@media(max-width:640px){#v9 .it{grid-template-columns:1fr}}';
+document.head.appendChild(css);
+const $=s=>document.querySelector(s);let V={edits:[],Z:null,zpath:null,fig:[],items:[],last:null};
+/* regrouper l’ancien contenu dans des zones repliables */
+const main=$('main'),old=document.createElement('details');old.className='card';old.innerHTML='<summary><b>Outils avancés</b> <span class="mut">— analyse détaillée v8, recherche, isolement, assistant, paramètres</span></summary>';
+const card=document.createElement('div');card.id='v9';main.prepend(card);
+const first=main.children[1];[...main.children].forEach(el=>{if(el!==card&&el!==old)old.appendChild(el)});main.appendChild(old);
 const nm=()=>($('#wr')&&$('#wr').value.trim())||'AOULAD ZEROUALI M.';
-async function loadInput(buf,name){const dt=new DataTransfer();dt.items.add(new File([buf],name));$('#f').files=dt.files;$('#go').click()}
+card.innerHTML='<div class="hero" id="v9drop"><h2 style="margin:0 0 6px">Déposez la FTM ou le LRGV</h2><div class="mut" style="margin-bottom:12px">.xlsm / .xlsx, ou un dossier .zip — l’analyse et la vérification démarrent seules</div>'
++'<input type="file" id="v9z" accept=".xlsm,.xlsx,.zip" style="max-width:360px;margin:auto"><div id="v9pick" hidden style="max-width:360px;margin:10px auto 0"><label>FTM du ZIP</label><select id="v9sel"></select></div>'
++'<div class="mut" style="margin-top:10px;font-size:13px">Rédacteur (auteur des fichiers) : <input id="v9wr" style="width:220px;display:inline-block;padding:4px 8px" value="'+esc(nm())+'"></div></div><div id="v9out"></div>';
+$('#v9wr').oninput=e=>{$('#wr').value=e.target.value};
+$('#st').textContent=($('#st').textContent||'')+' · v9';
+async function loadInput(buf,name){const dt=new DataTransfer();dt.items.add(new File([buf],name));$('#f').files=dt.files;V.last=null;$('#go').click()}
 $('#v9z').onchange=async e=>{const f=e.target.files[0];if(!f)return;V.Z=null;$('#v9pick').hidden=true;
   if(!/\.zip$/i.test(f.name)){await loadInput(await f.arrayBuffer(),f.name);return}
-  V.Z=await JSZip.loadAsync(await f.arrayBuffer());V.zname=f.name;const l=Object.keys(V.Z.files).filter(n=>/\.xls[xm]$/i.test(n)&&!/(^|\/)~\$/.test(n));
+  V.Z=await JSZip.loadAsync(await f.arrayBuffer());const l=Object.keys(V.Z.files).filter(n=>/\.xls[xm]$/i.test(n)&&!/(^|\/)~\$/.test(n));
   if(!l.length){$('#v9out').innerHTML='<div class="err">Aucune FTM .xlsm/.xlsx dans le ZIP.</div>';return}
   $('#v9sel').innerHTML=l.map(n=>'<option>'+esc(n)+'</option>').join('');$('#v9pick').hidden=l.length<2;
   const go=async()=>{V.zpath=$('#v9sel').value;await loadInput(await V.Z.file(V.zpath).async('arraybuffer'),V.zpath.split('/').pop())};$('#v9sel').onchange=go;await go()};
+setInterval(()=>{if(S.buf&&S.ops&&Array.isArray(S.lccm)&&V.last!==S.buf){V.last=S.buf;try{run()}catch(e){$('#v9out').innerHTML='<div class="err">Erreur de vérification : '+esc(e.message||e)+'</div>'}}},700);
 
 function hdr(ws,re,fb){if(!ws||!ws['!ref'])return fb;const rg=XLSX.utils.decode_range(ws['!ref']);
   for(let r=0;r<Math.min(rg.e.r,20);r++)for(let c=0;c<=rg.e.c;c++){const x=ws[XLSX.utils.encode_cell({r,c})];if(x&&typeof x.v==='string'&&re.test(x.v))return c}return fb}
 const tokset=s=>new Set(nz(s).split(/[^A-Z0-9]+/).filter(w=>w.length>2));
 const jac=(a,b)=>{let i=0;a.forEach(w=>b.has(w)&&i++);return i/Math.max(1,a.size+b.size-i)};
-function suiviMatch(title){let best=null,T=tokset(title);let B=[];try{B=JSON.parse(document.getElementById('suivi-data').textContent)}catch(e){}
+function suiviMatch(title){let best=null,T=tokset(title),B=[];try{B=JSON.parse(document.getElementById('suivi-data').textContent)}catch(e){}
   for(const r of B){const s=jac(T,tokset(r[0]));if(!best||s>best.s)best={s,r}}return best&&best.s>=.5?best:null}
 
-$('#v9run').onclick=async()=>{const out=$('#v9out');
-  if(!S.buf||!S.ops){out.innerHTML='<div class="warn">Chargez d’abord une FTM (champ ci-dessus ou « FTM à analyser » puis Analyser).</div>';return}
-  const wb=XLSX.read(S.buf,{type:'array'}),sh=wb.Sheets,T=sh['Tache de maintenance'],R=sh['Récapitulatif'],items=[];V.edits=[];
+/* ---------- vérification complète ---------- */
+function run(){const out=$('#v9out'),wb=XLSX.read(S.buf,{type:'array'}),sh=wb.Sheets,T=sh['Tache de maintenance'],R=sh['Récapitulatif'];V.edits=[];const IT=[];
   const g=(s,a)=>{const c=sh[s]&&sh[s][a];return c&&c.v!==undefined?String(c.v).trim():''};
-  const add=(f,ftm,exp,st,src,fix,note)=>items.push({f,ftm,exp,st,src,fix,note});
-  const m=(S.lccm&&S.lccm[0])||null,title=g('Entete','A7')||g('Récapitulatif','J5')||S.title||'';const facts={};
-  /* 1 · LCC */
-  if(!m)add('Tâche LCC','—','—','manual','LCC','','Aucune tâche LCC identifiée : champs LCC non vérifiables. Ne rien modifier automatiquement.');
-  else{add('Tâche LCC',m[0]+' '+m[1],'—','info','LCC '+D.lccdate,null,'Correspondance retenue (vérifiez qu’elle est bien la vôtre).');
-    const x4=parseFloat(String(g('Récapitulatif','X4')).replace(',','.')),h=+m[3];
-    if(!x4)add('Durée (X4)',g('Récapitulatif','X4')||'vide',h+' h','miss','LCC',{sheet:'Récapitulatif',addr:'X4',val:h},'Valeur absente ou nulle.');
-    else if(Math.abs(x4-h)<.011||Math.abs(x4-h*60)<.6)add('Durée (X4)',x4,h+' h','ok','LCC');
-    else add('Durée (X4)',x4,h+' h','diff','LCC',{sheet:'Récapitulatif',addr:'X4',val:h},'Écart avec la LCC (vérifiez l’unité de la cellule avant de corriger).');
+  const add=o=>{IT.push(o);return o};
+  const m=S.lccm&&S.lccm[0],title=g('Entete','A7')||g('Récapitulatif','J5')||S.title||'',facts={};
+  const field=(f,addr,cur,exp,src,sheet,eq,why)=>{ /* champ vérifiable avec correction possible */
+    const empty=cur===''||cur==='0'||cur==null;
+    if(empty)return add({f,cur:'(vide)',exp,src,kind:'auto',why:'Champ vide : rempli depuis '+src,fix:{sheet,addr,val:exp.v!==undefined?exp.v:exp}});
+    if(eq)return add({f,cur,exp,src,kind:'ok'});
+    return add({f,cur,exp,src,kind:'ask',why,fix:{sheet,addr,val:exp.v!==undefined?exp.v:exp}})};
+  if(!m)add({f:'Tâche LCC',cur:'—',exp:'—',src:'LCC',kind:'manual',why:'Aucune tâche LCC identifiée : champs LCC non vérifiables, rien n’est modifié.'});
+  else{const key=nz(m[0]+' '+m[1]),h=+m[3],x4=parseFloat(String(g('Récapitulatif','X4')).replace(',','.'));
+    field('Durée (X4)','X4',x4?String(x4):'',{v:h,toString:()=>h+' h'},'LCC '+D.lccdate,'Récapitulatif',x4&&(Math.abs(x4-h)<.011||Math.abs(x4-h*60)<.6),'Écart avec la LCC ('+h+' h). Vérifiez l’unité de la cellule.');
     const cod=String(m[5]).split(':')[0].trim(),gc=g('Récapitulatif','G17');
-    if(!gc)add('Condition (G17)','vide',m[5],'miss','LCC',{sheet:'Récapitulatif',addr:'G17',val:m[5]});
-    else if(nz(gc).includes(nz(cod))||nz(gc).includes(nz(m[5])))add('Condition (G17)',gc,m[5],'ok','LCC');
-    else add('Condition (G17)',gc,m[5],'diff','LCC',null,'Libellé différent : décision manuelle (libellé normalisé du dictionnaire de données).');
-    const dict=[];const DD=sh['Dictionnaire de données'];if(DD)for(const k in DD)if(k[0]!=='!'&&typeof DD[k].v==='string'&&DD[k].v.length<30)dict.push(DD[k].v.trim());
-    const tr=lccTrades(m,dict);V.trades=tr;const a44=g('Récapitulatif','A44'),u44=g('Récapitulatif','U44');
-    const cs=a=>nz(a).split(/[,;\n\/]+/).map(x=>x.trim()).filter(Boolean).sort().join('|');
-    if(!a44)add('Corps de métier (A44)','vide',tr.join(', '),'miss','LCC',{sheet:'Récapitulatif',addr:'A44',val:tr.join(', ')});
-    else if(cs(a44)===cs(tr.join(',')))add('Corps de métier (A44)',a44,tr.join(', '),'ok','LCC');
-    else add('Corps de métier (A44)',a44,tr.join(', '),'diff','LCC',{sheet:'Récapitulatif',addr:'A44',val:tr.join(', ')});
-    if(!u44||u44==='0')add('Nb personnel (U44)','vide','≥ '+tr.length,'miss','LCC',null,'Valeur non déductible de la LCC (nombre simultané) : à renseigner par vous.');
-    else if(+u44<tr.length)add('Nb personnel (U44)',u44,'≥ '+tr.length,'diff','LCC',null,'Moins de personnes que de corps de métier : à vérifier.');
-    else add('Nb personnel (U44)',u44,'≥ '+tr.length,'ok','LCC');
+    field('Condition (G17)','G17',gc,m[5],'LCC '+D.lccdate,'Récapitulatif',gc&&(nz(gc).includes(nz(cod))||nz(gc).includes(nz(m[5]))),'Libellé différent de la LCC.');
+    const dict=[],DD=sh['Dictionnaire de données'];if(DD)for(const k in DD)if(k[0]!=='!'&&typeof DD[k].v==='string'&&DD[k].v.length<30)dict.push(DD[k].v.trim());
+    const tr=lccTrades(m,dict);V.trades=tr;const a44=g('Récapitulatif','A44'),u44=g('Récapitulatif','U44'),cs=a=>nz(a).split(/[,;\n\/]+/).map(x=>x.trim()).filter(Boolean).sort().join('|');
+    field('Corps de métier (A44)','A44',a44,tr.join(', '),'LCC '+D.lccdate,'Récapitulatif',a44&&cs(a44)===cs(tr.join(',')),'Les corps de métier diffèrent de la LCC.');
+    if(!u44||u44==='0')add({f:'Nb personnel (U44)',cur:'(vide)',exp:'≥ '+tr.length,src:'LCC',kind:'manual',why:'Le nombre simultané ne se déduit pas de la LCC : à saisir par vous.'});
+    else if(+u44<tr.length)add({f:'Nb personnel (U44)',cur:u44,exp:'≥ '+tr.length,src:'LCC',kind:'manual',why:'Moins de personnes que de corps de métier.'});
+    else add({f:'Nb personnel (U44)',cur:u44,exp:'≥ '+tr.length,src:'LCC',kind:'ok'});
     const rtxt=nz(Object.keys(R||{}).filter(k=>k[0]!=='!').map(k=>R[k].v).join(' | '));
-    [...String(m[6]).matchAll(/(?:^|-)([^\/]+)\/([\d.,]+)EUR\/([\d.,]+)(?=-|$)/g)].slice(0,40).forEach(a=>{const n=nz(a[1]);if(n.length>3&&!rtxt.includes(n))add('Article LCC absent',' —',a[1].trim()+' × '+a[3],'miss','LCC',null,'Absent du Récapitulatif : à ajouter si utilisé (pas de correction automatique).')});
-    facts['lcc:'+nz(m[0]+' '+m[1])+':duree']={v:h,src:'LCC '+D.lccdate};facts['lcc:'+nz(m[0]+' '+m[1])+':corps']={v:tr.join(', '),src:'LCC '+D.lccdate}}
-  /* 2 · Suivi des reprises */
+    [...String(m[6]).matchAll(/(?:^|-)([^\/]+)\/([\d.,]+)EUR\/([\d.,]+)(?=-|$)/g)].slice(0,40).forEach(a=>{const n=nz(a[1]);if(n.length>3&&!rtxt.includes(n))add({f:'Article LCC absent',cur:'—',exp:a[1].trim()+' × '+a[3],src:'LCC',kind:'manual',why:'Absent du Récapitulatif : à ajouter s’il est utilisé.'})});
+    facts['lcc:'+key+':durée']={v:h,src:'LCC '+D.lccdate};facts['lcc:'+key+':corps']={v:tr.join(', '),src:'LCC '+D.lccdate}}
   const sv=suiviMatch(title);
-  if(!sv)add('Suivi des reprises','—','—','manual','Suivi','','Aucune ligne de suivi assez proche du titre (similarité < 50 %).');
-  else{const r=sv.r;add('Suivi des reprises',r[0]+' ('+r[3]+')','—','info','Suivi',null,'Similarité '+Math.round(sv.s*100)+' % · commodité : '+r[1]);
-    const all=nz(S.ops.map(o=>o.tx).join(' '));[...new Set(String(r[4]||'').match(/CC[-\w()\/]*/g)||[])].forEach(c=>{
-      if(all.includes(nz(c)))add('CC demandé au suivi',c,c,'ok','Suivi');else add('CC demandé au suivi','absent',c,'miss','Suivi',null,'Cité dans la remarque du suivi mais absent des opérations.')})}
-  /* 3 · Corps_Metier_Pers_Tâche_G */
-  const cc=hdr(T,/corps[_ ]?m[eé]tier/i,-1),dc=hdr(T,/no[_ ]?dessin/i,44);
+  if(!sv)add({f:'Suivi des reprises',cur:'—',exp:'—',src:'Suivi',kind:'manual',why:'Aucune ligne de suivi assez proche du titre.'});
+  else{const all=nz(S.ops.map(o=>o.tx).join(' '));[...new Set(String(sv.r[4]||'').match(/CC[-\w()\/]*/g)||[])].forEach(c=>add(all.includes(nz(c))?{f:'CC demandé au suivi',cur:c,exp:c,src:'Suivi',kind:'ok'}:{f:'CC demandé au suivi',cur:'absent',exp:c,src:'Suivi',kind:'manual',why:'Cité par le suivi des reprises mais absent des opérations.'}))}
+  /* Corps_Metier_Pers_Tâche_G */
+  const cc=hdr(T,/corps[_ ]?m[eé]tier/i,-1),dc=hdr(T,/no[_ ]?dessin/i,44);let rules=[];
   const cell=r=>{const x=T[XLSX.utils.encode_cell({r:r-1,c:cc})];return x&&x.v!==undefined?String(x.v):''},dmcOf=r=>{const x=T[XLSX.utils.encode_cell({r:r-1,c:dc})];return x&&x.v!==undefined?String(x.v):''};
-  let rules=[];if(cc<0)add('Colonne Corps_Metier_Pers_Tâche_G','introuvable','—','manual','FTM',null,'En-tête non reconnu dans « Tache de maintenance » : règle non vérifiée.');
-  else{const exp=V.trades&&V.trades.length?V.trades.join(', '):null;rules=corpsRules(S.ops,cell,dmcOf,exp);
-    rules.forEach(k=>{if(k.fix)V.edits.push({id:'c'+k.row,sheet:'Tache de maintenance',addr:colL(cc+1)+k.row,val:k.fix.val})})}
-  const dbg=S.ops.filter(o=>/\b(\d+|deux|trois|quatre)\s+(m[eé]canicien|[eé]lectricien)s?\b/i.test(o.tx));
-  dbg.forEach(o=>add('Texte opération §'+o.no,o.tx.slice(0,60)+'…','sans métier ni nombre','diff','Guide §2.9.3.2',null,'Ne pas mentionner le métier ou le nombre de personnes dans la description (à corriger à la main).'));
-  /* 4 · registre : contradictions avec des résultats antérieurs */
-  const bad=ledgerCheck(facts);
-  /* 5 · figures : rectangles rouges */
-  figures();
-  /* rendu */
-  const tag={ok:'<span class="b ok">conforme</span>',diff:'<span class="b err">différent</span>',miss:'<span class="b warn">manquant</span>',manual:'<span class="b info">manuel</span>',info:'<span class="b info">info</span>'};
-  items.forEach(i=>{if(i.fix){i.fix.id='f'+V.edits.length;V.edits.push(Object.assign({id:i.fix.id},i.fix))}});
-  let h='<h3>1 · Champs de la FTM comparés à la LCC et au Suivi des reprises</h3><div class="tw"><table><tr><th></th><th>Champ</th><th>Dans la FTM</th><th>Attendu</th><th>Source</th><th>Rectifier ?</th></tr>'
-  +items.map(i=>'<tr><td>'+tag[i.st]+'</td><td>'+esc(i.f)+'</td><td>'+esc(i.ftm)+'</td><td>'+esc(i.exp)+'</td><td>'+esc(i.src)+'</td><td>'+(i.fix?'<label><input type="checkbox" class="v9c" data-id="'+i.fix.id+'" checked style="width:auto"> corriger → <b>'+esc(i.fix.val)+'</b></label>':'<span class="mut">ne pas modifier automatiquement</span>')+(i.note?'<div class="mut" style="font-size:12px">'+esc(i.note)+'</div>':'')+'</td></tr>').join('')+'</table></div>';
-  if(rules.length){const nb=rules.filter(k=>k.fix).length,okc=rules.filter(k=>k.ok).length;
-    h+='<h3>2 · Corps_Metier_Pers_Tâche_G — '+okc+' conformes, '+nb+' à rectifier</h3><div class="mut" style="font-size:13px">Règle : vide en section 1 (mise en sécurité), vide si DMC dans No_Dessin_Fiche_Tâche, vide si la tâche a des sous-tâches ; rempli (même cellule, tous les métiers) sur la dernière sous-tâche.</div>'
-    +'<div class="tw"><table><tr><th>§</th><th>Actuel</th><th>Attendu</th><th>Règle appliquée</th><th></th></tr>'+rules.map(k=>'<tr><td>'+esc(k.no)+'</td><td>'+esc(k.cur||'—')+'</td><td>'+(k.unknown?'<span class="mut">LCC inconnue</span>':esc(k.want||'(vide)'))+'</td><td class="mut">'+esc(k.why)+'</td><td>'+(k.ok?'<span class="b ok">ok</span>':k.fix?'<label><input type="checkbox" class="v9c" data-id="c'+k.row+'" checked style="width:auto"> corriger</label>':'<span class="b info">à saisir</span>')+'</td></tr>').join('')+'</table></div>'}
-  if(bad.length)h+='<h3 class="err">3 · Résultats antérieurs contredits par les données actuelles</h3><div class="tw"><table><tr><th>Fait</th><th>Ancienne valeur</th><th>Valeur actuelle</th><th></th></tr>'+bad.map((b,i)=>'<tr><td>'+esc(b.k)+'</td><td>'+esc(b.old.v)+' <span class="mut">('+esc(b.old.src)+', '+esc(b.old.d)+')</span></td><td>'+esc(b.now.v)+' <span class="mut">('+esc(b.now.src)+')</span></td><td><button class="s v9d" data-k="'+esc(b.k)+'">Supprimer l’ancienne valeur</button></td></tr>').join('')+'</table></div>';
-  else h+='<div class="mut" style="margin-top:8px">Registre : aucune contradiction avec les résultats précédents ('+Object.keys(LED).length+' faits mémorisés).</div>';
-  h+='<div id="v9fig"></div><div style="margin:12px 0;display:flex;gap:8px;flex-wrap:wrap"><button id="v9all" class="s">Tout cocher</button><button id="v9none" class="s">Tout décocher</button><button id="v9app">Générer la FTM corrigée</button></div><div id="v9msg" class="mut"></div>';
-  out.innerHTML=h;V.facts=facts;drawFigs();
-  out.querySelectorAll('.v9d').forEach(b=>b.onclick=()=>{delete LED[b.dataset.k];ledgerStore({[b.dataset.k]:facts[b.dataset.k]});b.closest('tr').remove()});
-  $('#v9all').onclick=()=>out.querySelectorAll('.v9c').forEach(c=>c.checked=true);$('#v9none').onclick=()=>out.querySelectorAll('.v9c').forEach(c=>c.checked=false);
-  $('#v9app').onclick=apply;ledgerStore(facts)};
+  if(cc<0)add({f:'Colonne Corps_Metier_Pers_Tâche_G',cur:'introuvable',exp:'—',src:'FTM',kind:'manual',why:'En-tête non reconnu : règle non vérifiée.'});
+  else{rules=corpsRules(S.ops,cell,dmcOf,V.trades&&V.trades.length?V.trades.join(', '):null);
+    rules.forEach(k=>{if(k.fix)V.edits.push({id:'c'+k.row,sheet:'Tache de maintenance',addr:colL(cc+1)+k.row,val:k.fix.val,kind:k.cur?'ask':'auto',grp:'corps'})})}
+  S.ops.filter(o=>/\b(\d+|deux|trois|quatre)\s+(m[eé]canicien|[eé]lectricien)s?\b/i.test(o.tx)).forEach(o=>add({f:'Texte §'+o.no,cur:o.tx.slice(0,70)+'…',exp:'sans métier ni nombre',src:'Guide §2.9.3.2',kind:'manual',why:'Ne pas citer le métier ni le nombre de personnes dans la description.'}));
+  /* décisions déjà prises : « garder » mémorisé → conforme */
+  IT.forEach(i=>{if(i.kind==='ask'){const k='keep:'+i.f+'|'+i.cur+'|'+(i.exp.v!==undefined?i.exp.v:i.exp);if(LED[k]){i.kind='ok';i.note='validé par vous le '+LED[k].d}}});
+  IT.forEach(i=>{if(i.fix){i.id='f'+V.edits.length;V.edits.push(Object.assign({id:i.id,kind:i.kind},i.fix))}});
+  /* figures */
+  figures();V.fig.forEach(f=>{if(f.hit)facts['cc:'+f.t+':armoire']={v:f.hit.key,src:'bibliothèque de photos'}});
+  const fixed=learn(facts);V.items=IT;V.rules=rules;V.fixed=fixed;V.facts=facts;render()}
 
-async function apply(){const sel=new Set([...document.querySelectorAll('.v9c')].filter(c=>c.checked).map(c=>c.dataset.id)),ed=V.edits.filter(e=>sel.has(e.id));
-  const msg=$('#v9msg');if(!ed.length)ed.length=0;
-  try{const r=await patchFtm(JSZip,S.buf,ed,nm()),ok=r.log.filter(l=>!l.err).length,ko=r.log.filter(l=>l.err);
-    const base=S.fname.replace(/\.(xlsm|xlsx)$/i,''),ext=(S.fname.match(/\.(xlsm|xlsx)$/i)||['','xlsm'])[1].toLowerCase();
-    const mime=ext==='xlsm'?'application/vnd.ms-excel.sheet.macroEnabled.12':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-    const dl=(data,fn,t)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:t}));a.download=fn;a.textContent=fn;a.style.marginRight='12px';msg.appendChild(a)};
-    msg.innerHTML=ok+' modification(s) appliquée(s) ; formules et macros non touchées ; auteur : « '+esc(nm())+' ». '+(ko.length?'<div class="warn">Ignorées : '+ko.map(l=>esc(l.e.addr+' ('+l.err+')')).join(', ')+'</div>':'')+'<br>';
+function render(){const out=$('#v9out'),IT=V.items,rules=V.rules||[];
+  const auto=IT.filter(i=>i.kind==='auto'),ask=IT.filter(i=>i.kind==='ask'),ok=IT.filter(i=>i.kind==='ok'),man=IT.filter(i=>i.kind==='manual');
+  const cAuto=V.edits.filter(e=>e.grp==='corps'&&e.kind==='auto'),cAsk=V.edits.filter(e=>e.grp==='corps'&&e.kind==='ask'),cOk=rules.filter(k=>k.ok).length;
+  const nAuto=auto.length+cAuto.length,nAsk=ask.length+(cAsk.length?1:0);
+  let h='<div class="chips"><div class="chip"><b class="ok">'+(ok.length+cOk)+'</b><span>déjà conformes</span></div><div class="chip"><b class="info">'+nAuto+'</b><span>champs vides remplis automatiquement</span></div><div class="chip"><b class="warn">'+nAsk+'</b><span>à décider (garder ou remplacer)</span></div><div class="chip"><b class="err">'+V.fixed.length+'</b><span>anciens résultats corrigés en mémoire</span></div></div>';
+  if(auto.length||cAuto.length)h+='<div class="sec"><h3>Remplis automatiquement</h3><p>Ces champs étaient vides : je les remplis avec la LCC et les règles du guide.</p>'
+    +auto.map(i=>'<div class="it"><div><b>'+esc(i.f)+'</b><small>'+esc(i.src)+'</small></div><div>→ <b>'+esc(i.fix.val)+'</b></div><div></div></div>').join('')
+    +(cAuto.length?'<div class="it"><div><b>Corps_Metier_Pers_Tâche_G</b><small>guide de rédaction</small></div><div>→ <b>'+esc(V.trades.join(', '))+'</b> sur '+cAuto.length+' dernière(s) sous-tâche(s) : '+esc(cAuto.map(e=>e.addr).join(', '))+'</div><div></div></div>':'')+'</div>';
+  if(nAsk)h+='<div class="sec"><h3>À vous de décider</h3><p>Ces champs contiennent déjà une valeur différente. Par défaut, je la garde.</p>'
+    +ask.map(i=>'<div class="it"><div><b>'+esc(i.f)+'</b><small>'+esc(i.src)+'</small></div><div>Dans la FTM : <b>'+esc(i.cur)+'</b><br>Proposé : <b>'+esc(i.fix.val)+'</b><small>'+esc(i.why||'')+'</small></div>'+seg(i.id)+'</div>').join('')
+    +(cAsk.length?'<div class="it"><div><b>Corps_Metier_Pers_Tâche_G</b><small>règle du guide</small></div><div>'+cAsk.length+' cellule(s) déjà remplie(s) à corriger : sections 1, tâches avec sous-tâches, tâches induites (DMC) ou valeur différente de la LCC.<details><summary class="mut" style="font-weight:400">voir le détail</summary>'+rules.filter(k=>k.fix&&k.cur).map(k=>'<small>§'+esc(k.no)+' : « '+esc(k.cur)+' » → '+esc(k.want||'(vide)')+' — '+esc(k.why)+'</small>').join('')+'</details></div>'+seg('grpcorps')+'</div>':'')
+    +'<div style="margin-top:8px"><button class="s" id="v9keep">Tout garder</button> <button class="s" id="v9rep">Tout remplacer</button></div></div>';
+  if(man.length)h+='<div class="sec"><h3>À traiter par vous</h3><p>Je ne peux pas les déduire sans risque : rien n’est modifié.</p>'+man.map(i=>'<div class="it"><div><b>'+esc(i.f)+'</b></div><div>'+esc(i.cur)+' → '+esc(i.exp)+'<small>'+esc(i.why||'')+'</small></div><div></div></div>').join('')+'</div>';
+  if(V.fixed.length)h+='<div class="sec" style="border-color:var(--err)"><h3>Mémoire corrigée</h3><p>Ces anciens résultats étaient faux : ils sont supprimés et remplacés.</p>'+V.fixed.map(f=>'<div class="it"><div><b>'+esc(f.k)+'</b></div><div>'+esc(f.why)+'</div><div></div></div>').join('')+'</div>';
+  h+='<div class="sec"><details><summary>Déjà conformes ('+(ok.length+cOk)+')</summary>'+ok.map(i=>'<div class="it"><div>'+esc(i.f)+'</div><div>'+esc(i.cur)+(i.note?' <small>'+esc(i.note)+'</small>':'')+'</div><div class="ok">✔</div></div>').join('')+'<div class="mut" style="font-size:13px">Corps_Metier : '+cOk+' ligne(s) conforme(s) sur '+rules.length+'. Règle : vide en section 1, vide avec un DMC, vide si sous-tâches, rempli sur la dernière sous-tâche.</div></details>'
+  +'<details><summary>Armoires et repères</summary><div id="v9fig"></div></details>'
+  +'<details><summary>Ce que le système a appris</summary><div class="mut" style="font-size:13px">'+nFacts()+' faits en mémoire · '+(LED.__runs||0)+' vérification(s) · '+(LED.__fix||0)+' erreur(s) de mémoire corrigée(s).'+((LED.__j||[]).slice(-5).map(j=>'<br>'+esc(j.d)+' : '+esc(j.k)+' « '+esc(j.old)+' » → « '+esc(j.now)+' »').join(''))+'</div></details></div>'
+  +'<div style="margin:6px 0 16px"><button class="big" id="v9app">Générer la FTM corrigée</button> <span id="v9msg" class="mut"></span></div>';
+  out.innerHTML=h;drawFigs();
+  const k=$('#v9keep'),r=$('#v9rep');if(k){k.onclick=()=>out.querySelectorAll('input[value=keep]').forEach(x=>x.checked=true);r.onclick=()=>out.querySelectorAll('input[value=rep]').forEach(x=>x.checked=true)}
+  $('#v9app').onclick=apply}
+const seg=id=>'<div class="seg"><label><input type="radio" name="d_'+id+'" value="keep" checked><span>Garder</span></label><label><input type="radio" name="d_'+id+'" value="rep"><span>Remplacer</span></label></div>';
+const choice=id=>{const x=document.querySelector('input[name="d_'+id+'"]:checked');return x?x.value:'keep'};
+
+async function apply(){const msg=$('#v9msg');
+  const ed=V.edits.filter(e=>e.kind==='auto'||(e.grp==='corps'?choice('grpcorps')==='rep':choice(e.id)==='rep'));
+  try{const r=await patchFtm(JSZip,S.buf,ed,nm()),ko=r.log.filter(l=>l.err);
+    V.items.filter(i=>i.kind==='ask').forEach(i=>{if(choice(i.id)==='keep'){LED['keep:'+i.f+'|'+i.cur+'|'+(i.exp.v!==undefined?i.exp.v:i.exp)]={v:'garder',src:'décision utilisateur',d:today()}}});lsave();
+    const ext=(S.fname.match(/\.(xlsm|xlsx)$/i)||['','xlsm'])[1].toLowerCase(),mime=ext==='xlsm'?'application/vnd.ms-excel.sheet.macroEnabled.12':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const dl=(data,fn,t)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:t}));a.download=fn;a.textContent='⬇ '+fn;a.style.cssText='display:inline-block;margin:6px 14px 0 0;font-weight:600';msg.appendChild(a)};
+    msg.innerHTML='<br>'+(r.log.length-ko.length)+' cellule(s) écrite(s) · formules et macros intactes · auteur « '+esc(nm())+' »'+(ko.length?' · ignorées : '+ko.map(l=>esc(l.e.addr+' ('+l.err+')')).join(', '):'')+'<br>';
     dl(r.data,S.fname,mime);
     const Z=new JSZip();Z.file('ancien/'+S.fname,S.buf);Z.file('nouveau/'+S.fname,r.data);
     if(V.Z)for(const n in V.Z.files){if(V.Z.files[n].dir||n===V.zpath)continue;Z.file(n,await V.Z.files[n].async('uint8array'))}
-    const zb=await Z.generateAsync({type:'uint8array',compression:'DEFLATE'});dl(zb,base+'_ancien+nouveau.zip','application/zip')}
-  catch(e){msg.innerHTML='<span class="err">Échec : '+esc(e.message||e)+'</span>'}}
+    dl(await Z.generateAsync({type:'uint8array',compression:'DEFLATE'}),S.fname.replace(/\.(xlsm|xlsx)$/i,'')+'_ancien+nouveau.zip','application/zip')}
+  catch(e){msg.innerHTML='<br><span class="err">Échec : '+esc(e.message||e)+'</span>'}}
 
 /* ---------- figures : rectangles rouges, Rep + Fig pour chaque CC ---------- */
 const NL=s=>nz(s).replace(/\s/g,''),NL2=s=>NL(s).replace(/[()\-]/g,'');
