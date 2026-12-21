@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr"><head><meta charset="utf-8"><title>FTM Analyst v10 — analyse unifiée, remplissage et mémoire auto-correctrice</title>
+<html lang="fr"><head><meta charset="utf-8"><title>FTM Analyst v11 — analyse unifiée, remplissage et mémoire auto-correctrice</title>
 <meta name="claude:search" content="Outil d’analyse de fiches de tâche de maintenance (FTM) ferroviaires TGV : contrôle des règles de rédaction, comparaison avec la LCC, identification du système, du composant et du disjoncteur CC à déclencher en suivant les lignes des schémas HSD. Ressemble à un vérificateur de documentation de maintenance.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
@@ -130,7 +130,7 @@ function Engine(D){
     for(const tm of tms)for(const g0 of E.t2g.get(tag+'|'+tm)){const seen=new Set([g0]),q=[[g0,0,[],new Set(E.ev.get(g0)||[])]],found=[],dead=[];
       while(q.length){const [g,d,path,evd]=q.shift();const G=E.grp.get(g);let others=0;
         for(const [t,term,pg] of G.terms){if(t===tag)continue;others++;const k=E.kind(t),i=E.info(t);
-          if(k==='CC'){const dir=G.terms.length>60?'bus':term==='LOAD'?'feed':term==='LINE'?'branch':'unk';found.push({d,k,t,label:i.name,term,i,path,evd:[...evd],dir});continue}
+          if(k==='CC'){const dir=G.terms.length>60?'bus':term==='LOAD'?'feed':term==='LINE'?'branch':'unk';found.push({d,k,t,label:i.name,term,i,path,evd:[...evd],dir,bd:G.terms.length>60?(term==='LOAD'?'feed':term==='LINE'?'branch':'unk'):null,gn:G.terms.length,g});continue}
           if(k==='SOURCE'){found.push({d,k,t,label:i.name,term,i,path,evd:[...evd]});continue}
           if(k==='LOAD'){if(d<=1)found.push({d,k,t,label:i.name,term,i,path,evd:[...evd]});continue}
           const o=PAIR[term];if(o&&d<maxD)for(const g2 of E.t2g.get(t+'|'+o)||[])if(!seen.has(g2)){seen.add(g2);
@@ -2030,7 +2030,7 @@ card.innerHTML='<div class="hero" id="v9drop"><h2 style="margin:0 0 6px">Dépose
 +'<input type="file" id="v9z" accept=".xlsm,.xlsx,.zip" style="max-width:360px;margin:auto"><div id="v9pick" hidden style="max-width:360px;margin:10px auto 0"><label>FTM du ZIP</label><select id="v9sel"></select></div>'
 +'<div class="mut" style="margin-top:10px;font-size:13px">Rédacteur (auteur des fichiers) : <input id="v9wr" style="width:220px;display:inline-block;padding:4px 8px" value="'+esc(nm())+'"></div></div><div id="v9out"></div>';
 $('#v9wr').oninput=e=>{$('#wr').value=e.target.value};
-$('#st').textContent=($('#st').textContent||'')+' · v10';
+$('#st').textContent=($('#st').textContent||'')+' · v12';
 async function loadInput(buf,name){const dt=new DataTransfer();dt.items.add(new File([buf],name));$('#f').files=dt.files;V.last=null;$('#go').click()}
 $('#v9z').onchange=async e=>{const f=e.target.files[0];if(!f)return;V.Z=null;$('#v9pick').hidden=true;
   if(!/\.zip$/i.test(f.name)){await loadInput(await f.arrayBuffer(),f.name);return}
@@ -2172,6 +2172,107 @@ function drawFigs(){const el=$('#v9fig');if(!V.fig.length){el.innerHTML='';retur
     V.fig.filter(f=>f.hit&&f.hit.key===k).forEach(f=>{const x=f.hit.x*P.w,y=f.hit.y*P.h;c.strokeRect(x-rw/2,y-rh/2,rw,rh);c.fillText('Rep'+f.rep,x-rw/2,y-rh/2-6)})};
     im.src='data:image/jpeg;base64,'+P.jpg});
   el.querySelectorAll('button[data-i]').forEach(b=>b.onclick=()=>$('#v9cv'+b.dataset.i).toBlob(bl=>{const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download='Fig'+((S.maxFig||0)+1+(+b.dataset.i))+'.png';a.click()}))}
+})();
+</script>
+<script>
+/* ===== v12 : chaîne d'agents (Lecteur → Identificateur → Traceur → Avocat du diable → Juge → Apprenant) ===== */
+(function(){
+const X=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const N=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+const LS='ftm_kb_v11',LW='ftm_w_v12',core=t=>N(t).replace(/^tache de maintenance\s*/,'').trim();
+const BT110=['CC-PC-110-SE','CC(BA-A)','CC(BA-B)'];
+const SEED=[['micro disjoncteur hydro magnetique unipolaire 110vdc 50a',BT110],['contacteur 4 poles 48 130v dc 18',BT110],['contacteur 4 poles 48 130v dc 9',['CC(ECL)CAB']],['diodes skn70 16 sur radiateur',['CC(ALI-SE)']],['diodes skr240 12 sur radiateur',['CC(ALI-SE)']]];
+const PREC=[[/micro.?disjoncteur.*110\s*v\s*dc.*50\s*a/,BT110],[/contacteur 4 poles\/48 ?- ?130 ?v ?dc\/18(?!\d)/,BT110],[/contacteur 4 poles\/48 ?- ?130 ?v ?dc\/9(?!\d)/,['CC(ECL)CAB']],[/diodes? skn ?70\/16/,['CC(ALI-SE)']],[/diodes? skr ?240\/12/,['CC(ALI-SE)']]];
+const HEAD=[[/g[ée]n[ée]ral/,3],[/distribution/,2],[/batterie/,2],[/alimentation de la (ligne|bt)/,2],[/prise.*ext[ée]rieure/,2],[/secours|permanent/,1],[/arriv[ée]e|t[êe]te|principal/,2]];
+const NOHEAD=/lampe|siege|affichage|mesd|radio|capteur|ventilat|porte|toilette|camera|detection|annonce/;
+const TYPES=[['contacteur',/contacteur/],['disjoncteur',/disjoncteur|breaker|mcb/],['diode',/diode/],['relais',/relais|relay/],['fusible',/fusible|fuse/],['résistance',/resistance|resistor/],['convertisseur',/convertisseur|hacheur|onduleur/],['capteur',/capteur|sonde|detecteur/]];
+const ju=(k,d)=>{try{return JSON.parse(localStorage.getItem(k)||d)}catch(e){return JSON.parse(d)}},js_=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const ukb=()=>ju(LS,'[]'),W0={local:.8,bus:.7};
+const wts=()=>{const o=ju(LW,'{}'),r={};for(const k in W0){const p=o[k]||{h:0,n:0};r[k]=Math.min(1,Math.max(.3,(p.h+W0[k]*2)/(p.n+2)))}return r};
+let IDX=null;const idx=()=>{if(IDX)return IDX;IDX=new Map();for(const t of Object.keys(D.dev)){if(E.kind(t)!=='CC')continue;const n=D.dev[t][0];(IDX.get(n)||IDX.set(n,[]).get(n)).push(t)}return IDX};
+const resolve=names=>{const tags=[],miss=[];names.forEach(n=>{const a=idx().get(n);a&&a.length?tags.push(a[0]):miss.push(n)});return{tags,miss}};
+const nm=t=>D.dev[t]?D.dev[t][0]:t;
+const tok=t=>new Set(N(t).replace(/[^a-z0-9]+/g,' ').split(' ').filter(w=>w.length>1&&!/^(remplacer|deposer|poser|tache|maintenance|armoires?|motrice|le|la|les|de|du|des|sur|et|pour)$/.test(w)));
+const sim=(a,b)=>{let i=0;a.forEach(x=>{if(b.has(x))i++});return i/Math.max(1,a.size+b.size-i)};
+const headScore=t=>{const T=N(D.dev[t][0]+' '+D.dev[t][1]);let sc=0;HEAD.forEach(([re,w])=>{if(re.test(T))sc+=w});if(NOHEAD.test(T))sc-=3;return sc};
+/* AGENT 1 · LECTEUR */
+function lecteur(title){const T=N(title),r={T,type:null,volts:[],amps:[],dc:/\bdc\b|vdc|cc\b|=/.test(T),ac:/\bac\b|vac|alternatif|~/.test(T),sys:(T.match(/armoires? [a-z0-9 ]{2,25}/)||[''])[0].trim()};
+ for(const [n,re] of TYPES)if(re.test(T)){r.type=n;break}
+ (T.match(/\d+(?:[.,]\d+)?\s*v(?:dc|ac)?\b/g)||[]).forEach(x=>r.volts.push(parseFloat(x)));(T.match(/\b\d+(?:[.,]\d+)?\s*a\b/g)||[]).forEach(x=>r.amps.push(parseFloat(x)));
+ r.nums=[...new Set((T.match(/\b\d{2,4}\b/g)||[]))];return r}
+/* AGENT 2 · IDENTIFICATEUR */
+function identificateur(L,title){const base=(E.candidates?E.candidates(title,25):S.cand)||{list:[]},list=(base.list||S.cand.list||[]).slice(0,25),pool=new Map();list.forEach(c=>pool.set(c.tag,c));
+ if(S.dosComp&&D.dev[S.dosComp]&&!pool.has(S.dosComp))pool.set(S.dosComp,{tag:S.dosComp,s:50,name:nm(S.dosComp),desc:D.dev[S.dosComp][1]});
+ const out=[...pool.values()].map(c=>{const d=N(c.desc+' '+c.name);let sc=c.s||0;const ev=['base '+(c.s||0)];
+  if(L.type){const re=TYPES.find(x=>x[0]===L.type)[1];if(re.test(d)){sc+=10;ev.push('type '+L.type+' ✓')}else{sc-=15;ev.push('type '+L.type+' ✗')}}
+  L.nums.forEach(n=>{if(new RegExp('(^|[^0-9])'+n+'([^0-9]|$)').test(d)){sc+=6;ev.push('valeur '+n+' ✓')}});
+  return{tag:c.tag,name:c.name,desc:c.desc,sc,ev}}).sort((a,b)=>b.sc-a.sc).slice(0,5);
+ const mx=out.length?out[0].sc:0;out.forEach(h=>h.w=Math.exp((h.sc-mx)/8));const z=out.reduce((a,h)=>a+h.w,0)||1;out.forEach(h=>h.w/=z);return out}
+/* AGENT 3 · TRACEUR */
+function traceur(h){const W=wts(),P=new Map(),put=(t,e,ev)=>{const o=P.get(t)||{};o[e]=ev;P.set(t,o)};
+ try{directCC(h.tag).forEach(t=>put(t,'local','alimente directement '+h.name))}catch(e){}
+ try{const seen=new Set();let bus=false;E.trace(h.tag).forEach(x=>x.found.forEach(f=>{if(f.k==='CC'&&f.bd){bus=true;if(f.bd==='feed'&&!seen.has(f.t)){seen.add(f.t);const g=headScore(f.t);if(g>=3)put(f.t,'bus','tête de bus (score '+g+')')}}}));h.bus=bus}catch(e){}
+ h.P=P;h.W=W}
+/* AGENT 4 · AVOCAT DU DIABLE */
+function avocat(L,hyps,log){const rej=new Map();
+ hyps.forEach(h=>h.P.forEach((eng,t)=>{const T=N(D.dev[t][0]+' '+D.dev[t][1]);
+  if(L.dc&&!L.ac&&/230|400|alternatif|\bac\b/.test(T)&&!/\bdc\b|batterie|110/.test(T)){rej.set(t,'tension incompatible (FTM en continu, CC en alternatif)')}
+  else if(NOHEAD.test(T)&&eng.bus&&!eng.local){rej.set(t,'CC propre à une fonction, pas une tête de distribution')}}));
+ hyps.forEach(h=>rej.forEach((why,t)=>{if(h.P.has(t)&&!h.P.get(t).keep)h.P.delete(t)}));
+ rej.forEach((why,t)=>log.push(['Avocat du diable','Rejeté '+nm(t)+' : '+why+'.']));return rej}
+/* AGENT 5 · JUGE */
+function juge(title,L,hyps,log){const sup=new Map(),W=wts();
+ hyps.forEach(h=>h.P.forEach((eng,t)=>{let best=0;for(const e in eng)best=Math.max(best,W[e]);const o=sup.get(t)||{sc:0,eng:new Map()};o.sc+=h.w*best;for(const e in eng)o.eng.set('Schémas · '+(e==='local'?'CC direct':'tête de bus'),eng[e]+' — '+h.name+' (poids '+Math.round(h.w*100)+' %)');sup.set(t,o)}));
+ const T=N(title),k=core(title);let lvl=null,lab='';const u=ukb().find(e=>e.k===k);
+ const boost=(names,eng,w,ev)=>resolve(names).tags.forEach(t=>{const o=sup.get(t)||{sc:0,eng:new Map()};o.sc+=w;o.eng.set(eng,ev);sup.set(t,o)});
+ if(u){boost(u.cc,'Mémoire validée',2,'validé le '+u.t);lvl='valid';lab='FIABLE · validé par vous'}
+ if(!lvl&&!window.__noMem)for(const [re,cc] of PREC)if(re.test(T)){boost(cc,'Précédent exact',2,'FTM déjà traitée');lvl='prec';lab='FIABLE · précédent (FTM déjà traitée)';break}
+ if(!window.__noMem){const tk=tok(title);let best=null;SEED.map(x=>[sim(tk,tok(x[0])),x[1],x[0]]).concat(ukb().map(e=>[sim(tk,tok(e.k)),e.cc,e.k])).forEach(x=>{if(!best||x[0]>best[0])best=x});
+  if(best&&best[0]>=.45)boost(best[1],'Similarité',.4*best[0]+.2,'proche de « '+best[2].slice(0,45)+' » ('+Math.round(best[0]*100)+' %)')}
+ const rows=[...sup.entries()].map(([t,o])=>({t,sc:o.sc,eng:[...o.eng.entries()]})).sort((a,b)=>b.sc-a.sc).slice(0,10);
+ const amb=hyps.length>1?hyps[0].w:1;let sel;
+ if(lvl)sel=rows.filter(r=>r.eng.some(e=>/Mémoire|Précédent/.test(e[0]))).map(r=>r.t);
+ else{sel=rows.filter(r=>r.sc>=.6).map(r=>r.t);
+  if(sel.length&&amb>=.8&&rows[0].eng.length>=2){lvl='reco';lab='RECOMMANDÉ · composant identifié (poids '+Math.round(amb*100)+' %) et 2 moteurs concordants'}
+  else if(sel.length){lvl='reco';lab='RECOMMANDÉ · '+(amb<.8?'composant ambigu (meilleure hypothèse '+Math.round(amb*100)+' %) : CC retenus = ceux qui résistent à toutes les hypothèses':'un seul type de preuve')+' — à valider'}
+  else{lvl='fam';lab='À VALIDER · aucun CC ne résiste à la critique'}}
+ log.push(['Juge',lab+'. '+sel.length+' CC retenu(s) sur '+rows.length+' proposé(s).']);return{lvl,lab,rows,sel}}
+function pipeline(title){const log=[],L=lecteur(title);
+ log.push(['Lecteur','Action sur un(e) '+(L.type||'composant de type non reconnu')+(L.volts.length?', tension(s) '+L.volts.join(' / ')+' V':'')+(L.amps.length?', courant '+L.amps.join(' / ')+' A':'')+(L.dc?' (continu)':'')+(L.sys?', zone « '+L.sys+' »':'')+'.']);
+ const hyps=identificateur(L,title);
+ log.push(['Identificateur',hyps.length?'Hypothèses de composant : '+hyps.map(h=>h.name+' ('+Math.round(h.w*100)+' % ; '+h.ev.slice(1).join(', ')+')').join(' · '):'Aucun composant des schémas ne correspond à la tâche.']);
+ hyps.forEach(traceur);
+ log.push(['Traceur',hyps.map(h=>h.name+' : '+[...h.P.entries()].map(([t,e])=>nm(t)+' ['+Object.keys(e).join('+')+']').slice(0,5).join(', ')).join(' · ')||'Aucun chemin tracé.']);
+ avocat(L,hyps,log);const j=juge(title,L,hyps,log);j.log=log;j.L=L;j.hyps=hyps;return j}
+function decide(title){if(!core(title))return null;const j=pipeline(title);return j.rows.length||j.log.length?j:null}
+function card(title,dec){const base=(S.rlBase||S.dosBase||[]).map(nm);
+ const col=!dec||dec.lvl==='fam'?'var(--warn)':'var(--ok)';
+ let h='<div class="card" id="rl9" style="border:2px solid '+col+'"><h2>Étape 1 · Chaîne d’agents de consignation</h2><div class="row"><div><input id="rltx" value="'+X(title)+'" placeholder="Titre de la tâche"></div><div style="flex:0 0 auto"><button id="rlgo">Rechercher</button></div></div>';
+ if(!dec)return h+'<div class="warn">Titre vide.</div></div>';
+ h+='<div style="font-weight:600;color:'+col+'">'+X(dec.lab)+'</div>';
+ h+='<div class="tw"><table><tr><th>CC</th><th>Armoire / folio</th><th>Preuves</th></tr>'+dec.rows.map(x=>{const i=ISO.ccInfo(x.t);return'<tr><td><label style="margin:0"><input type="checkbox" class="rlc" data-t="'+X(x.t)+'" style="width:auto"'+((S.dosSel&&S.dosSel.has(x.t))?' checked':'')+'> <b>'+X(i.n)+'</b></label>'+(dec.sel.includes(x.t)?' <span class="ok">retenu</span>':'')+'<br><span class="mut">'+X(x.t)+' · '+X(i.d)+'</span></td><td>'+X(i.l)+'<br>'+X(i.f)+' <span class="mut">p.'+X(i.p)+'</span></td><td>'+x.eng.map(e=>'<b>'+X(e[0])+'</b> : '+X(e[1])).join('<br>')+'</td></tr>'}).join('')+'</table></div>';
+ h+='<details style="margin-top:8px"><summary><b>Raisonnement des agents</b></summary><div style="margin-top:6px">'+dec.log.map(l=>'<div class="note"><b>'+X(l[0])+'</b> — '+X(l[1])+'</div>').join('')+'<div class="note">Ancien moteur : '+(base.length?X(base.slice(0,4).join(', ')):'aucun CC')+'</div></div></details>';
+ return h+'<div class="row" style="margin-top:8px">'+(dec.sel.length?'<div style="flex:0 0 auto"><button id="rlap">Appliquer la sélection ('+dec.sel.length+' CC)</button></div>':'')+'<div style="flex:0 0 auto"><button id="rlsv">Valider et mémoriser la sélection actuelle</button></div><div style="flex:0 0 auto"><button id="rlex">Exporter la mémoire</button></div><div style="flex:0 0 auto"><input type="file" id="rlim" accept=".json" style="width:auto"></div></div><div id="rlmsg" class="mut"></div></div>'}
+/* AGENT 6 · APPRENANT : ajuste le poids des moteurs selon les validations */
+function apprenant(dec,validated){const o=ju(LW,'{}');['local','bus'].forEach(e=>{const p=o[e]||{h:0,n:0};dec.hyps.forEach(h=>{if(!h.P)return;h.P.forEach((eng,t)=>{if(eng[e]){p.n++;if(validated.includes(t))p.h++}})});o[e]=p});js_(LW,o)}
+if(typeof dosTab==='function'){const _d=dosTab;window.dosTab=dosTab=function(p){let r=_d(p);
+ try{const title=S.rlTitle||S.g('Entete','A7')||(S.title||'').split(/\r?\n/).slice(0,3).join(' ')||'',dec=decide(title),exOn=window.EXIST&&EXIST.active();
+  if(dec&&dec.sel.length&&dec.lvl!=='reco'&&dec.lvl!=='fam'&&!exOn){const miss=resolve(dec.sel.map(nm)).miss;const key=(S.fname||'')+'|'+title;if(S.rlFor!==key){S.rlFor=key;S.rlT0=Date.now();S.rlBase=(S.dosBase||[]).slice()}
+   if(Date.now()-S.rlT0<5000&&!dec.sel.every(t=>S.dosSel&&S.dosSel.has(t))){S.dosSel=new Set(dec.sel);S.dosBase=dec.sel.slice();dosApply();r=_d(p)}}
+  if(dec&&PREC.some(([re,cc])=>re.test(N(title))&&resolve(cc).miss.length)&&dec.lvl==='prec'){const m=PREC.filter(([re])=>re.test(N(title))).flatMap(([re,cc])=>resolve(cc).miss);dec.lvl='fam';dec.lab='À VALIDER · CC absent de la bibliothèque : '+m.join(', ');dec.sel=[];dec.log.push(['Avocat du diable',m.join(', ')+' n’existe pas sous ce nom dans les schémas : à vérifier sur le folio.'])}
+  const old=document.getElementById('rl9');if(old)old.remove();
+  const d=document.createElement('div');d.innerHTML=card(title,dec);p.insertBefore(d.firstChild,p.firstChild);
+  const msg=m=>{document.getElementById('rlmsg').textContent=m};
+  document.getElementById('rlgo').onclick=()=>{S.rlTitle=document.getElementById('rltx').value;S.rlFor=null;dosTab(p)};
+  const ap=document.getElementById('rlap');if(ap)ap.onclick=()=>{S.dosSel=new Set(dec.sel);S.dosBase=dec.sel.slice();dosApply();dosTab(p)};
+  p.querySelectorAll('#rl9 .rlc').forEach(cb=>cb.onchange=()=>{cb.checked?S.dosSel.add(cb.dataset.t):S.dosSel.delete(cb.dataset.t);dosApply();dosTab(p)});
+  document.getElementById('rlsv').onclick=()=>{const tags=[...(S.dosSel||[])],sel=tags.map(nm).filter(Boolean);if(!sel.length||!core(title))return msg('Aucun CC sélectionné ou titre vide.');
+   const a=ukb().filter(e=>e.k!==core(title));a.push({k:core(title),cc:sel,t:new Date().toISOString().slice(0,10)});js_(LS,a);apprenant(dec,tags);S.rlFor=null;msg('Mémorisé : '+sel.join(', ')+'. Les poids des moteurs ont été ajustés.')};
+  document.getElementById('rlex').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(ukb(),null,1)],{type:'application/json'}));a.download='ftm-memoire-cc.json';a.click()};
+  document.getElementById('rlim').onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text()),m=new Map(ukb().map(x=>[x.k,x]));j.forEach(x=>x&&x.k&&Array.isArray(x.cc)&&m.set(x.k,x));js_(LS,[...m.values()]);msg(j.length+' entrée(s) importée(s).')}catch(x){msg('Fichier de mémoire invalide.')}};
+ }catch(e){const w=document.createElement('div');w.className='warn';w.textContent='Chaîne d’agents indisponible : '+(e&&e.message||e);p.insertBefore(w,p.firstChild)}
+ return r}}
+window.__pipeline=pipeline;
 })();
 </script>
 </body></html>
