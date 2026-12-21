@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr"><head><meta charset="utf-8"><title>FTM Analyst v11 — analyse unifiée, remplissage et mémoire auto-correctrice</title>
+<html lang="fr"><head><meta charset="utf-8"><title>FTM Analyst v14 — analyse unifiée, remplissage et mémoire auto-correctrice</title>
 <meta name="claude:search" content="Outil d’analyse de fiches de tâche de maintenance (FTM) ferroviaires TGV : contrôle des règles de rédaction, comparaison avec la LCC, identification du système, du composant et du disjoncteur CC à déclencher en suivant les lignes des schémas HSD. Ressemble à un vérificateur de documentation de maintenance.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
@@ -344,7 +344,33 @@ async function shiftOthers(z,pT,SN,at,n,touched){
   for(const vp of tg('vmlDrawing')){if(!z.file(vp))continue;const v=await z.file(vp).async('string'),v2=vmlShift(v,at,n);if(v2!==v){z.file(vp,v2);touched.add(vp)}}
   for(const tp of tg('table')){if(!z.file(tp))continue;const t=await z.file(tp).async('string'),t2=t.replace(/(<(?:table|autoFilter)\b[^>]*\sref=")([^"]*)"/g,(m,p,v)=>p+(n>0?shR(v,at,n):shRdel(v,at))+'"');if(t2!==t){z.file(tp,t2);touched.add(tp)}}}
 
-async function genXlsm(JSZip,buf,o){const z=await JSZip.loadAsync(buf),log=[],rd=async p=>await z.file(p).async('string');
+/* ===== v14 : géométrie commune (formes Excel + export JPEG) ===== */
+function figLayout(f){const cx=f.cx,cy=f.cy,BW=319219,BH=323530;return (f.marks||[]).map((m,i)=>{const tx=Math.round(m.x*cx),ty=Math.round(m.y*cy);let bx=tx+(m.x<.5?.20:-.20)*cx-BW/2,by=ty-.28*cy;bx=Math.round(Math.min(cx-BW-5000,Math.max(5000,bx+(i%2?BW*1.3:0))));by=Math.round(Math.min(cy-BH-5000,Math.max(5000,by)));const sx=bx+BW/2,sy=by+(ty>by+BH?BH:0)+(ty>by+BH?0:BH/2);return{rep:m.rep,bx,by,BW,BH,tx,ty,sx,sy}})}
+/* Image aplatie (photo + flèches + rectangles Rep) en JPEG : largeur 900–2400 px, hauteur ≤ 10 × largeur */
+async function figJpeg(f){
+  const img=await new Promise((ok,ko)=>{const u=URL.createObjectURL(new Blob([f.bytes],{type:'image/jpeg'})),im=new Image();im.onload=()=>{URL.revokeObjectURL(u);ok(im)};im.onerror=()=>ko(new Error('photo illisible'));im.src=u});
+  let W=Math.min(2400,Math.max(900,img.naturalWidth||900)),s=W/f.cx,H=Math.round(f.cy*s);
+  if(H>10*W){H=10*W}
+  if(H<1)H=1;
+  const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
+  g.fillStyle='#fff';g.fillRect(0,0,W,H);g.drawImage(img,0,0,W,H);
+  figLayout(f).forEach(m=>{
+    const sx=m.sx*s,sy=m.sy*s,tx=m.tx*s,ty=m.ty*s,lw=Math.max(2,15875*s);
+    g.strokeStyle='#ff0000';g.fillStyle='#ff0000';g.lineWidth=lw;g.lineCap='butt';
+    const a=Math.atan2(ty-sy,tx-sx),hl=lw*4.2,hw=lw*2.1,bx0=tx-Math.cos(a)*hl,by0=ty-Math.sin(a)*hl;
+    g.beginPath();g.moveTo(sx,sy);g.lineTo(bx0,by0);g.stroke();
+    g.beginPath();g.moveTo(tx,ty);g.lineTo(bx0+Math.sin(a)*hw,by0-Math.cos(a)*hw);g.lineTo(bx0-Math.sin(a)*hw,by0+Math.cos(a)*hw);g.closePath();g.fill();
+    const x=m.bx*s,y=m.by*s,w=m.BW*s,h=m.BH*s;
+    g.fillStyle='#fff';g.fillRect(x,y,w,h);g.strokeStyle='#000';g.lineWidth=Math.max(2,28575*s);g.strokeRect(x,y,w,h);
+    g.fillStyle='#000';g.font='bold '+Math.round(127000*s)+'px Arial';g.textAlign='center';g.textBaseline='middle';g.fillText(String(m.rep),x+w/2,y+h/2);
+  });
+  const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.92));
+  return{bytes:new Uint8Array(await b.arrayBuffer()),w:W,h:H}}
+function addJpg(gl){const o=S.out;if(!o||!o.jpegs||!o.jpegs.length)return;
+  o.jpegs.forEach(j=>{const b=document.createElement('button');b.className='s';b.style.margin='8px 6px 0 0';b.textContent='Télécharger l’image JPEG ('+j.name+' · '+j.w+'×'+j.h+' px)';
+    b.onclick=async()=>{try{const dl=window.claude&&await claude.use('downloads');if(!dl)throw 0;await dl.save({filename:j.name,data:j.bytes})}catch(e){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([j.bytes],{type:'image/jpeg'}));a.download=j.name;a.click()}};
+    gl.appendChild(document.createElement('br'));gl.appendChild(b)})}
+async function genXlsm(JSZip,buf,o){const z=await JSZip.loadAsync(buf),log=[],jpegOut=[],rd=async p=>await z.file(p).async('string');
   const wb=await rd('xl/workbook.xml'),rel=await rd('xl/_rels/workbook.xml.rels');
   const path=name=>{const m=new RegExp('<sheet name="'+name+'"[^>]*r:id="(rId\\d+)"').exec(wb);if(!m)return null;
     const t=new RegExp('<Relationship[^>]*Id="'+m[1]+'"[^>]*Target="([^"]+)"|<Relationship[^>]*Target="([^"]+)"[^>]*Id="'+m[1]+'"').exec(rel);const tg=t[1]||t[2];return 'xl/'+tg.replace(/^\/?(xl\/)?/,'')};
@@ -371,14 +397,29 @@ async function genXlsm(JSZip,buf,o){const z=await JSZip.loadAsync(buf),log=[],rd
       R=R.replace('</Relationships>','<Relationship Id="'+rid+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image'+n+'.jpeg"/></Relationships>');
       let last=0;for(const a of D.matchAll(/<xdr:twoCellAnchor[\s\S]*?<\/xdr:twoCellAnchor>/g)){const f=/<xdr:from><xdr:col>(\d+)<\/xdr:col>/.exec(a[0]),t=/<xdr:to><xdr:col>\d+<\/xdr:col><xdr:colOff>-?\d+<\/xdr:colOff><xdr:row>(\d+)<\/xdr:row>/.exec(a[0]);if(f&&t&&+f[1]<=27)last=Math.max(last,+t[1])}
       const mid=Math.max(100,...[...D.matchAll(/<xdr:cNvPr id="(\d+)"/g)].map(m=>+m[1]))+1,cx=o.figure.cx,cy=o.figure.cy;
-      const BW=319219,BH=323530;let sh='',k=1;const mk=o.figure.marks||[];
-      mk.forEach((m,i)=>{const tx=Math.round(m.x*cx),ty=Math.round(m.y*cy);let bx=tx+(m.x<.5?.20:-.20)*cx-BW/2+i*0,by=ty-.28*cy-i*0;bx=Math.round(Math.min(cx-BW-5000,Math.max(5000,bx+(i%2?BW*1.3:0))));by=Math.round(Math.min(cy-BH-5000,Math.max(5000,by)));
-        const sx=bx+BW/2,sy=by+(ty>by+BH?BH:0)+(ty>by+BH?0:BH/2);const x0=Math.min(sx,tx),y0=Math.min(sy,ty),w=Math.abs(tx-sx),h=Math.abs(ty-sy);
+      const BW=319219,BH=323530;let sh='',k=1;
+      figLayout(o.figure).forEach(m=>{const {bx,by,sx,sy,tx,ty}=m;
+        const x0=Math.min(sx,tx),y0=Math.min(sy,ty),w=Math.abs(tx-sx),h=Math.abs(ty-sy);
         sh+='<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="'+(mid+k++)+'" name="Line '+m.rep+'"/><xdr:cNvSpPr><a:spLocks noChangeShapeType="1"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr bwMode="auto"><a:xfrm'+(sx>tx?' flipH="1"':'')+(sy>ty?' flipV="1"':'')+'><a:off x="'+Math.round(x0)+'" y="'+Math.round(y0)+'"/><a:ext cx="'+Math.round(w)+'" cy="'+Math.round(h)+'"/></a:xfrm><a:prstGeom prst="line"><a:avLst/></a:prstGeom><a:ln w="15875"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:headEnd/><a:tailEnd type="triangle" w="med" len="med"/></a:ln></xdr:spPr></xdr:sp>'
         +'<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="'+(mid+k++)+'" name="Repere '+m.rep+'"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr><xdr:spPr bwMode="auto"><a:xfrm><a:off x="'+bx+'" y="'+by+'"/><a:ext cx="'+BW+'" cy="'+BH+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln w="28575"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:miter lim="800000"/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr" upright="1"/><a:lstStyle/><a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="fr-FR" sz="1000" b="1"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="Arial"/><a:cs typeface="Arial"/></a:rPr><a:t>'+m.rep+'</a:t></a:r></a:p></xdr:txBody></xdr:sp>'});
       const pic='<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="'+(mid+k++)+'" name="Photo armoire"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="'+rid+'"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>';
-      const anc='<xdr:oneCellAnchor><xdr:from><xdr:col>8</xdr:col><xdr:colOff>256310</xdr:colOff><xdr:row>'+(last+1)+'</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="'+cx+'" cy="'+cy+'"/><xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="'+mid+'" name="Figure '+o.figure.no+'"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/><a:chOff x="0" y="0"/><a:chExt cx="'+cx+'" cy="'+cy+'"/></a:xfrm></xdr:grpSpPr>'+pic+sh+'</xdr:grpSp><xdr:clientData/></xdr:oneCellAnchor>';
-      D=D.replace('</xdr:wsDr>',anc+'</xdr:wsDr>');z.file(dp,D);z.file(rp,R);log.push('Figure '+o.figure.no+' ajoutée (ligne '+(last+2)+', colonne I)')}}
+      /* groupe = photo + flèches + rectangles Rep (le numéro de figure reste HORS du groupe) */
+      const anc='<xdr:oneCellAnchor><xdr:from><xdr:col>8</xdr:col><xdr:colOff>256310</xdr:colOff><xdr:row>'+(last+1)+'</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="'+cx+'" cy="'+cy+'"/><xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="'+mid+'" name="Groupe Fig'+o.figure.no+' (image, fleches, reperes)"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/><a:chOff x="0" y="0"/><a:chExt cx="'+cx+'" cy="'+cy+'"/></a:xfrm></xdr:grpSpPr>'+pic+sh+'</xdr:grpSp><xdr:clientData/></xdr:oneCellAnchor>';
+      /* numéro de figure : zone de texte séparée, placée sous le groupe */
+      const dRow=(()=>{const m=/<sheetFormatPr[^>]*defaultRowHeight="([\d.]+)"/.exec(T);return m?+m[1]:15})(),rowH=r1=>{const m=new RegExp('<row r="'+r1+'"[^>]*?\\sht="([\\d.]+)"').exec(T);return (m?+m[1]:dRow)*12700};
+      let r0=last+1,yAcc=0,hh=rowH(r0+1);while(yAcc+hh<cy&&r0<last+400){yAcc+=hh;r0++;hh=rowH(r0+1)}
+      const LH=230000,lOff=Math.max(0,Math.min(Math.round(cy-yAcc)+15000,Math.round(hh)-1));
+      const lab='<xdr:oneCellAnchor><xdr:from><xdr:col>8</xdr:col><xdr:colOff>256310</xdr:colOff><xdr:row>'+r0+'</xdr:row><xdr:rowOff>'+lOff+'</xdr:rowOff></xdr:from><xdr:ext cx="'+cx+'" cy="'+LH+'"/><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="'+(mid+k++)+'" name="Numero Fig'+o.figure.no+'"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr><xdr:spPr bwMode="auto"><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+LH+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="overflow" wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t" upright="1"/><a:lstStyle/><a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="fr-FR" sz="1000" b="1"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="Arial"/><a:cs typeface="Arial"/></a:rPr><a:t>Fig'+o.figure.no+'</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:oneCellAnchor>';
+      /* export JPEG de l’ensemble (photo + flèches + repères), embarqué dans le même fichier et proposé au téléchargement */
+      let jpAnc='';
+      if(typeof document!=='undefined'){try{const jp=await figJpeg(o.figure);
+        let ss='';try{ss=await rd('xl/sharedStrings.xml')}catch(e){}const dm2=/DMC-[A-Za-z0-9-]+/i.exec(ss+T),dmc=(dm2?dm2[0]:'FTM').replace(/-+$/,'').replace(/[^A-Za-z0-9_-]/g,'_'),jn=dmc+'_Fig'+o.figure.no+'.jpeg',mp2='xl/media/'+jn;
+        z.file(mp2,jp.bytes);const ids2=[...R.matchAll(/Id="rId(\d+)"/g)].map(m=>+m[1]),rid2='rId'+(Math.max(0,...ids2)+1);
+        R=R.replace('</Relationships>','<Relationship Id="'+rid2+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/'+jn+'"/></Relationships>');
+        jpAnc='<xdr:oneCellAnchor><xdr:from><xdr:col>8</xdr:col><xdr:colOff>256310</xdr:colOff><xdr:row>'+(last+1)+'</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="'+cx+'" cy="'+cy+'"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="'+(mid+k++)+'" name="JPEG '+jn+'" descr="Image JPEG '+jp.w+'x'+jp.h+' px de la Fig'+o.figure.no+' (photo + fleches + reperes)" hidden="1"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="'+rid2+'"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>';
+        jpegOut.push({name:jn,bytes:jp.bytes,w:jp.w,h:jp.h});log.push('Image JPEG '+jn+' ('+jp.w+'×'+jp.h+' px) enregistrée dans le fichier (image masquée « JPEG … ») et proposée au téléchargement')}
+      catch(e){log.push('⚠ Export JPEG impossible : '+(e.message||e))}}
+      D=D.replace('</xdr:wsDr>',anc+lab+jpAnc+'</xdr:wsDr>');z.file(dp,D);z.file(rp,R);log.push('Figure '+o.figure.no+' ajoutée (ligne '+(last+2)+', colonne I) : groupe image+flèches+repères, numéro « Fig'+o.figure.no+' » séparé sous le groupe')}}
   z.file(pT,T);
   if(pS&&o.rev){let S=await rd(pS),done=false;for(let r=13;r<=26&&!done;r++){const m=new RegExp('<c r="A'+r+'"[^>]*?(?:/>|>([\\s\\S]*?)</c>)').exec(S);
       if(m&&!(m[1]&&/<v>|<is>/.test(m[1]))){for(const [c,v] of [['A',o.rev.idx],['C',xSerial(o.rev.date)],['F',o.rev.name],['J',o.rev.desc],['P',o.rev.pages]]){const x=xSet(S,c+r,v);if(x)S=x}
@@ -393,7 +434,7 @@ async function genXlsm(JSZip,buf,o){const z=await JSZip.loadAsync(buf),log=[],rd
     const vba=Object.keys(orig.files).filter(k=>/vbaProject\.bin$/i.test(k));
     log.push('Contrôle d’intégrité : '+same+' / '+n+' éléments du classeur strictement identiques'+(bad.length?' ; ⚠ ALTÉRÉS : '+bad.join(', '):'')+'.');
     log.push(vba.length?(vba.every(k=>!bad.some(x=>x.startsWith(k)))&&vba.every(k=>chk.file(k))?'Macros (vbaProject.bin) : intactes ✔':'⚠ Macros : altérées ou absentes — ne pas utiliser ce fichier'):'Pas de macro dans ce classeur.')}catch(e){log.push('Contrôle d’intégrité impossible : '+(e.message||e))}
-  return{bytes:out,log}}
+  return{bytes:out,log,jpegs:jpegOut}}
 if(typeof module!=='undefined')module.exports.genXlsm=genXlsm;
 
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -518,7 +559,7 @@ async function makeFile(gl){if(window.EXIST&&EXIST.active()&&!S.exStd)return awa
  const r=await genXlsm(JSZip,S.buf,{edits,figure,ops:S.ops.map(p=>({row:p.row,no:p.no})),rev:{idx:rev,date:new Date(),name:nm,signName:nm,desc:'Modification de la mise en sécurité : consignation électrique ciblée (disjoncteur '+st.it.map(x=>x.f.label).join(', ')+').',pages:'Tâche de maintenance'}});
  if(!figure)r.log.push('Pas de figure ajoutée (aucune photo repérée) : à insérer manuellement.');
  const fn0=S.fname.replace(/_\d{3}(-\d{2}|[A-Z])(\.xlsm)$/i,'_'+rev+'$2'),fn=fn0===S.fname?S.fname.replace(/(\.xls[mx])$/i,'_'+rev+'$1'):fn0;gl.textContent=r.log.join('\n')+'\nFichier : '+fn;
- S.out={fn:fn,data:r.bytes};
+ S.out={fn:fn,data:r.bytes,jpegs:r.jpegs||[]};setTimeout(()=>addJpg(gl),0);
  const b=document.createElement('button');b.textContent='Télécharger la FTM ('+fn+')';b.style.margin='8px 0 0';gl.appendChild(document.createElement('br'));gl.appendChild(b);
  b.onclick=async()=>{try{const dl=window.claude&&await claude.use('downloads');if(!dl)throw 0;await dl.save({filename:S.out.fn,data:S.out.data})}catch(e){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([S.out.data],{type:'application/vnd.ms-excel.sheet.macroEnabled.12'}));a.download=S.out.fn;a.textContent=' Lien de secours';gl.appendChild(a)}}}
 $('#go').onclick=async()=>{const fl=$('#f').files[0];if(!fl)return alert('Choisissez une FTM.');
@@ -1711,7 +1752,7 @@ async function make(gl){const st=STATE;if(!st||!st.usable){gl.textContent='Aucun
   r.log.push('Tâche induite de la consignation retirée avec l’étape : vérifier le temps d’intervention (Récapitulatif) selon la LCC.');
   if(P.extras.length&&!figure)r.log.push('CC ajoutés sans figure automatique : repère à placer sur la figure à la main.');
   const fn0=S.fname.replace(/_\d{3}(-\d{2}|[A-Z])(\.xlsm)$/i,'_'+rev+'$2'),fn=fn0===S.fname?S.fname.replace(/(\.xls[mx])$/i,'_'+rev+'$1'):fn0;
-  gl.textContent=r.log.join('\n')+'\nFichier : '+fn;S.out={fn:fn,data:r.bytes};
+  gl.textContent=r.log.join('\n')+'\nFichier : '+fn;S.out={fn:fn,data:r.bytes,jpegs:r.jpegs||[]};setTimeout(()=>addJpg(gl),0);
   const b=document.createElement('button');b.textContent='Télécharger la FTM ('+fn+')';b.style.margin='8px 0 0';gl.appendChild(document.createElement('br'));gl.appendChild(b);
   b.onclick=async()=>{try{const dl=window.claude&&await claude.use('downloads');if(!dl)throw 0;await dl.save({filename:S.out.fn,data:S.out.data})}catch(e){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([S.out.data],{type:'application/vnd.ms-excel.sheet.macroEnabled.12'}));a.download=S.out.fn;a.textContent=' Lien de secours';gl.appendChild(a)}}}
 /* ---------- 7. affichage ---------- */
@@ -2247,7 +2288,7 @@ function juge(title,L,hyps,log){const sup=new Map(),W=wts();
   else{lvl='fam';lab='À VALIDER · aucun CC ne résiste à la critique'}}
  log.push(['Juge',lab+'. '+sel.length+' CC retenu(s) sur '+rows.length+' proposé(s).']);return{lvl,lab,rows,sel}}
 function pipeline(title){const log=[],L=lecteur(title);
- log.push(['Lecteur','Action sur un(e) '+(L.type||'composant de type non reconnu')+(L.volts.length?', tension(s) '+L.volts.join(' / ')+' V':'')+(L.amps.length?', courant '+L.amps.join(' / ')+' A':'')+(L.dc?' (continu)':'')+(L.sys?', zone « '+L.sys+' »':'')+'.']);
+	log.push(['Lecteur','Action sur un(e) '+(L.type||'composant de type non reconnu')+(L.volts.length?', tension(s) '+L.volts.join(' / ')+' V':'')+(L.amps.length?', courant '+L.amps.join(' / ')+' A':'')+(L.dc?' (continu)':'')+(L.sys?', zone « '+L.sys+' »':'')+'.']);
  const hyps=identificateur(L,title);
  log.push(['Identificateur',hyps.length?'Hypothèses de composant : '+hyps.map(h=>h.name+' ('+Math.round(h.w*100)+' % ; '+h.ev.slice(1).join(', ')+')').join(' · '):'Aucun composant des schémas ne correspond à la tâche.']);
  hyps.forEach(traceur);
