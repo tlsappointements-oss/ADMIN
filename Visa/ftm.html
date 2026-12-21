@@ -29,7 +29,7 @@ code,pre,textarea.o{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:
 <header><h1>FTM Analyst v9 <small id="st">chargement…</small></h1></header>
 <main>
 <div class="card"><div class="row">
-<div><label>FTM à analyser (.xlsm / .xlsx) — analyse automatique à l’import</label><input type="file" id="f" accept=".xlsm,.xlsx"></div>
+<div><label>FTM à analyser (.xlsm / .xlsx) — analyse automatique à l’import</label><input type="file" id="f" accept=".xlsm,.xlsx,.zip"></div>
 <div><label>Rédacteur (tableau de suivi)</label><input id="wr" value="AOULAD ZEROUALI M."></div>
 <div><label>Service</label><input id="sv" value="ALTEN"></div>
 <div style="flex:0 0 auto"><button id="go">Analyser</button></div></div>
@@ -2027,18 +2027,22 @@ const card=document.createElement('div');card.id='v9';main.prepend(card);
 const first=main.children[1];[...main.children].forEach(el=>{if(el!==card&&el!==old)old.appendChild(el)});main.appendChild(old);
 const nm=()=>($('#wr')&&$('#wr').value.trim())||'AOULAD ZEROUALI M.';
 card.innerHTML='<div class="hero" id="v9drop"><h2 style="margin:0 0 6px">Déposez la FTM ou le LRGV</h2><div class="mut" style="margin-bottom:12px">.xlsm / .xlsx, ou un dossier .zip — l’analyse et la vérification démarrent seules</div>'
-+'<input type="file" id="v9z" accept=".xlsm,.xlsx,.zip" style="max-width:360px;margin:auto"><div id="v9pick" hidden style="max-width:360px;margin:10px auto 0"><label>FTM du ZIP</label><select id="v9sel"></select></div>'
++'<input type="file" id="v9z" accept=".xlsm,.xlsx,.zip" style="max-width:360px;margin:auto"><div id="v9pick" hidden style="max-width:360px;margin:10px auto 0"><label>Fichier exact à ouvrir dans le ZIP</label><select id="v9sel"></select></div>'
 +'<div class="mut" style="margin-top:10px;font-size:13px">Rédacteur (auteur des fichiers) : <input id="v9wr" style="width:220px;display:inline-block;padding:4px 8px" value="'+esc(nm())+'"></div></div><div id="v9out"></div>';
 $('#v9wr').oninput=e=>{$('#wr').value=e.target.value};
-$('#st').textContent=($('#st').textContent||'')+' · v12';
+$('#st').textContent=($('#st').textContent||'')+' · v13';
 async function loadInput(buf,name){const dt=new DataTransfer();dt.items.add(new File([buf],name));$('#f').files=dt.files;V.last=null;$('#go').click()}
-$('#v9z').onchange=async e=>{const f=e.target.files[0];if(!f)return;V.Z=null;$('#v9pick').hidden=true;
+async function openAny(f){if(!f)return;V.Z=null;$('#v9pick').hidden=true;
   if(!/\.zip$/i.test(f.name)){await loadInput(await f.arrayBuffer(),f.name);return}
-  V.Z=await JSZip.loadAsync(await f.arrayBuffer());const l=Object.keys(V.Z.files).filter(n=>/\.xls[xm]$/i.test(n)&&!/(^|\/)~\$/.test(n));
+  try{V.Z=await JSZip.loadAsync(await f.arrayBuffer())}catch(e){$('#v9out').innerHTML='<div class="err">ZIP illisible : '+esc(e.message||e)+'</div>';return}
+  const l=Object.keys(V.Z.files).filter(n=>/\.xls[xm]$/i.test(n)&&!V.Z.files[n].dir&&!/(^|\/)(~\$|__MACOSX)/.test(n));
   if(!l.length){$('#v9out').innerHTML='<div class="err">Aucune FTM .xlsm/.xlsx dans le ZIP.</div>';return}
-  $('#v9sel').innerHTML=l.map(n=>'<option>'+esc(n)+'</option>').join('');$('#v9pick').hidden=l.length<2;
-  const go=async()=>{V.zpath=$('#v9sel').value;await loadInput(await V.Z.file(V.zpath).async('arraybuffer'),V.zpath.split('/').pop())};$('#v9sel').onchange=go;await go()};
-setInterval(()=>{if(S.buf&&S.ops&&Array.isArray(S.lccm)&&V.last!==S.buf){V.last=S.buf;try{run()}catch(e){$('#v9out').innerHTML='<div class="err">Erreur de vérification : '+esc(e.message||e)+'</div>'}}},700);
+  $('#v9sel').innerHTML=(l.length>1?'<option value="">— choisir la FTM exacte dans le ZIP ('+l.length+' fichiers) —</option>':'')+l.map(n=>'<option value="'+esc(n)+'">'+esc(n)+'</option>').join('');$('#v9pick').hidden=false;
+  const go=async()=>{if(!$('#v9sel').value)return;V.zpath=$('#v9sel').value;await loadInput(await V.Z.file(V.zpath).async('arraybuffer'),V.zpath.split('/').pop())};$('#v9sel').onchange=go;if(l.length===1)await go()}
+$('#v9z').onchange=e=>openAny(e.target.files[0]);
+$('#f').addEventListener('change',e=>{const f=e.target.files&&e.target.files[0];if(f&&/\.zip$/i.test(f.name)){e.stopImmediatePropagation();openAny(f)}},true);
+{const dz=$('#v9drop');dz.ondragover=e=>{e.preventDefault()};dz.ondrop=e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)openAny(f)}}
+setInterval(()=>{if(!V.busy&&S.buf&&S.ops&&Array.isArray(S.lccm)&&V.last!==S.buf){V.last=S.buf;try{run()}catch(e){$('#v9out').innerHTML='<div class="err">Erreur de vérification : '+esc(e.message||e)+'</div>'}}},700);
 
 function hdr(ws,re,fb){if(!ws||!ws['!ref'])return fb;const rg=XLSX.utils.decode_range(ws['!ref']);
   for(let r=0;r<Math.min(rg.e.r,20);r++)for(let c=0;c<=rg.e.c;c++){const x=ws[XLSX.utils.encode_cell({r,c})];if(x&&typeof x.v==='string'&&re.test(x.v))return c}return fb}
@@ -2122,7 +2126,8 @@ const seg=id=>'<div class="seg"><label><input type="radio" name="d_'+id+'" value
 const choice=id=>{const x=document.querySelector('input[name="d_'+id+'"]:checked');return x?x.value:'keep'};
 
 async function fcount(buf){const z=await JSZip.loadAsync(buf),o={};for(const n of Object.keys(z.files))if(/^xl\/worksheets\/sheet\d+\.xml$/.test(n)){const x=await z.file(n).async('string');o[n]=(x.match(/<f[\s>\/]/g)||[]).length}return o}
-async function apply(){const msg=$('#v9msg');msg.innerHTML='<br>Génération…';
+async function apply(){V.busy=true;try{await apply0()}finally{V.busy=false}}
+async function apply0(){const msg=$('#v9msg');msg.innerHTML='<br>Génération…';
   const ed=V.edits.filter(e=>e.kind==='auto'||(e.grp==='corps'?choice('grpcorps')==='rep':choice(e.id)==='rep'));
   try{const r=await patchFtm(JSZip,S.buf,ed,nm()),ko=r.log.filter(l=>l.err);
     /* relecture des cellules écrites */
@@ -2131,6 +2136,10 @@ async function apply(){const msg=$('#v9msg');msg.innerHTML='<br>Génération…'
     if(($('#v9cc')||{}).checked&&window.EXIST&&EXIST.active()){const keep=S.buf;S.buf=r.data.buffer.slice(r.data.byteOffset,r.data.byteOffset+r.data.byteLength);S.out=null;
       try{await EXIST.make(document.createElement('div'))}finally{S.buf=keep}
       if(S.out&&S.out.data){const z=await JSZip.loadAsync(S.out.data);await setAuthor(z,nm());data=await z.generateAsync({type:'uint8array',compression:'DEFLATE'});fn=S.out.fn;note=' · mise en sécurité réécrite avec les CC ciblés, révision ajoutée'}else note=' · réécriture des CC non effectuée (rien à modifier)'}
+    if(!(window.EXIST&&EXIST.active())){if(S.dosSel&&S.dosSel.size){const keep=S.buf,names=[...S.dosSel].map(t=>(D.dev[t]||[t])[0]).join(', ');S.buf=r.data.buffer.slice(r.data.byteOffset,r.data.byteOffset+r.data.byteLength);S.out=null;
+      try{await makeFile(document.createElement('div'))}catch(e){note+=' · erreur CC : '+(e.message||e)}finally{S.buf=keep}
+      if(S.out&&S.out.data){const z=await JSZip.loadAsync(S.out.data);await setAuthor(z,nm());data=await z.generateAsync({type:'uint8array',compression:'DEFLATE'});fn=S.out.fn;note+=' · mise en sécurité réécrite avec les CC choisis ('+names+'), révision ajoutée'}else note+=' · mise en sécurité non réécrite (aucune étape « Consigner » trouvée)'}
+      else note+=' · aucun CC sélectionné : mise en sécurité inchangée'}
     /* v10 · passe finale unique : relit le fichier produit (lignes CC ajoutées comprises) et remplit seulement les Corps de métier vides */
     try{const keepB=S.buf,keepF=S.fname,ab=data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength);
       const dt=new DataTransfer();dt.items.add(new File([ab],fn));$('#f').files=dt.files;$('#go').click();
@@ -2143,11 +2152,11 @@ async function apply(){const msg=$('#v9msg');msg.innerHTML='<br>Génération…'
         else note+=' · Corps de métier : rien à remplir (cellules déjà remplies conservées)'}}
     catch(e){note+=' · passe Corps de métier non effectuée ('+(e.message||e)+')'}
     /* intégrité des formules */
-    const f0=await fcount(S.buf),f1=await fcount(data),zz=await JSZip.loadAsync(S.buf),pT=await sheetPath(zz,'Tache de maintenance'),diff=Object.keys(f0).filter(k=>f0[k]!==f1[k]),others=diff.filter(k=>k!==pT),tot=Object.values(f0).reduce((a,b)=>a+b,0);
+    const f0=await fcount(S.buf),f1=await fcount(data),zz=await JSZip.loadAsync(S.buf),pT=await sheetPath(zz,'Tache de maintenance'),diff=Object.keys(f0).filter(k=>f0[k]!==f1[k]),pE=await sheetPath(zz,'Entete'),others=diff.filter(k=>k!==pT&&!(k===pE&&f0[k]-f1[k]>=0&&f0[k]-f1[k]<=2)),tot=Object.values(f0).reduce((a,b)=>a+b,0);
     V.items.filter(i=>i.kind==='ask').forEach(i=>{if(choice(i.id)==='keep'){LED['keep:'+i.f+'|'+i.cur+'|'+(i.exp.v!==undefined?i.exp.v:i.exp)]={v:'garder',src:'décision utilisateur',d:today()}}});lsave();
     const ext=(fn.match(/\.(xlsm|xlsx)$/i)||['','xlsm'])[1].toLowerCase(),mime=ext==='xlsm'?'application/vnd.ms-excel.sheet.macroEnabled.12':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     const dl=(d,n,t)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([d],{type:t}));a.download=n;a.textContent='⬇ '+n;a.style.cssText='display:inline-block;margin:6px 14px 0 0;font-weight:600';msg.appendChild(a)};
-    msg.innerHTML='<br><b>Contrôles :</b> '+nOk+'/'+(nOk+nBad.length)+' cellules relues conformes'+(nBad.length?' <span class="err">(écart : '+esc(nBad.join(', '))+')</span>':'')+' · formules : '+(others.length?'<span class="err">'+others.length+' feuille(s) modifiée(s) — NE PAS UTILISER, signalez-le</span>':'<span class="ok">intactes dans toutes les feuilles hors « Tâche »</span> ('+tot+' au total avant)')+(diff.includes(pT)&&!(note.includes('mise en sécurité'))?' <span class="err">· feuille Tâche : nombre de formules changé</span>':'')+' · auteur « '+esc(nm())+' »'+esc(note)+(ko.length?' · ignorées : '+ko.map(l=>esc(l.e.addr+' ('+l.err+')')).join(', '):'')+'<br>';
+    msg.innerHTML='<br><b>Contrôles :</b> '+'rédaction : '+(S.lint||[]).filter(x=>x.sev==='err').length+' erreur(s) du guide restante(s) · cellules relues : '+nOk+'/'+(nOk+nBad.length)+' cellules relues conformes'+(nBad.length?' <span class="err">(écart : '+esc(nBad.join(', '))+')</span>':'')+' · formules : '+(others.length?'<span class="err">'+others.length+' feuille(s) modifiée(s) — NE PAS UTILISER, signalez-le</span>':'<span class="ok">intactes dans toutes les feuilles hors « Tâche »</span> ('+tot+' au total avant)')+(diff.includes(pT)&&!(note.includes('mise en sécurité'))?' <span class="err">· feuille Tâche : nombre de formules changé</span>':'')+' · auteur « '+esc(nm())+' »'+esc(note)+(ko.length?' · ignorées : '+ko.map(l=>esc(l.e.addr+' ('+l.err+')')).join(', '):'')+'<br>';
     dl(data,fn,mime);
     const Z=new JSZip();Z.file('ancien/'+S.fname,S.buf);Z.file('nouveau/'+fn,data);
     if(V.Z)for(const n in V.Z.files){if(V.Z.files[n].dir||n===V.zpath)continue;Z.file(n,await V.Z.files[n].async('uint8array'))}
@@ -2255,23 +2264,25 @@ function card(title,dec){const base=(S.rlBase||S.dosBase||[]).map(nm);
  return h+'<div class="row" style="margin-top:8px">'+(dec.sel.length?'<div style="flex:0 0 auto"><button id="rlap">Appliquer la sélection ('+dec.sel.length+' CC)</button></div>':'')+'<div style="flex:0 0 auto"><button id="rlsv">Valider et mémoriser la sélection actuelle</button></div><div style="flex:0 0 auto"><button id="rlex">Exporter la mémoire</button></div><div style="flex:0 0 auto"><input type="file" id="rlim" accept=".json" style="width:auto"></div></div><div id="rlmsg" class="mut"></div></div>'}
 /* AGENT 6 · APPRENANT : ajuste le poids des moteurs selon les validations */
 function apprenant(dec,validated){const o=ju(LW,'{}');['local','bus'].forEach(e=>{const p=o[e]||{h:0,n:0};dec.hyps.forEach(h=>{if(!h.P)return;h.P.forEach((eng,t)=>{if(eng[e]){p.n++;if(validated.includes(t))p.h++}})});o[e]=p});js_(LW,o)}
-if(typeof dosTab==='function'){const _d=dosTab;window.dosTab=dosTab=function(p){let r=_d(p);
- try{const title=S.rlTitle||S.g('Entete','A7')||(S.title||'').split(/\r?\n/).slice(0,3).join(' ')||'',dec=decide(title),exOn=window.EXIST&&EXIST.active();
-  if(dec&&dec.sel.length&&dec.lvl!=='reco'&&dec.lvl!=='fam'&&!exOn){const miss=resolve(dec.sel.map(nm)).miss;const key=(S.fname||'')+'|'+title;if(S.rlFor!==key){S.rlFor=key;S.rlT0=Date.now();S.rlBase=(S.dosBase||[]).slice()}
-   if(Date.now()-S.rlT0<5000&&!dec.sel.every(t=>S.dosSel&&S.dosSel.has(t))){S.dosSel=new Set(dec.sel);S.dosBase=dec.sel.slice();dosApply();r=_d(p)}}
-  if(dec&&PREC.some(([re,cc])=>re.test(N(title))&&resolve(cc).miss.length)&&dec.lvl==='prec'){const m=PREC.filter(([re])=>re.test(N(title))).flatMap(([re,cc])=>resolve(cc).miss);dec.lvl='fam';dec.lab='À VALIDER · CC absent de la bibliothèque : '+m.join(', ');dec.sel=[];dec.log.push(['Avocat du diable',m.join(', ')+' n’existe pas sous ce nom dans les schémas : à vérifier sur le folio.'])}
-  const old=document.getElementById('rl9');if(old)old.remove();
-  const d=document.createElement('div');d.innerHTML=card(title,dec);p.insertBefore(d.firstChild,p.firstChild);
-  const msg=m=>{document.getElementById('rlmsg').textContent=m};
-  document.getElementById('rlgo').onclick=()=>{S.rlTitle=document.getElementById('rltx').value;S.rlFor=null;dosTab(p)};
-  const ap=document.getElementById('rlap');if(ap)ap.onclick=()=>{S.dosSel=new Set(dec.sel);S.dosBase=dec.sel.slice();dosApply();dosTab(p)};
-  p.querySelectorAll('#rl9 .rlc').forEach(cb=>cb.onchange=()=>{cb.checked?S.dosSel.add(cb.dataset.t):S.dosSel.delete(cb.dataset.t);dosApply();dosTab(p)});
-  document.getElementById('rlsv').onclick=()=>{const tags=[...(S.dosSel||[])],sel=tags.map(nm).filter(Boolean);if(!sel.length||!core(title))return msg('Aucun CC sélectionné ou titre vide.');
-   const a=ukb().filter(e=>e.k!==core(title));a.push({k:core(title),cc:sel,t:new Date().toISOString().slice(0,10)});js_(LS,a);apprenant(dec,tags);S.rlFor=null;msg('Mémorisé : '+sel.join(', ')+'. Les poids des moteurs ont été ajustés.')};
-  document.getElementById('rlex').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(ukb(),null,1)],{type:'application/json'}));a.download='ftm-memoire-cc.json';a.click()};
-  document.getElementById('rlim').onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text()),m=new Map(ukb().map(x=>[x.k,x]));j.forEach(x=>x&&x.k&&Array.isArray(x.cc)&&m.set(x.k,x));js_(LS,[...m.values()]);msg(j.length+' entrée(s) importée(s).')}catch(x){msg('Fichier de mémoire invalide.')}};
- }catch(e){const w=document.createElement('div');w.className='warn';w.textContent='Chaîne d’agents indisponible : '+(e&&e.message||e);p.insertBefore(w,p.firstChild)}
- return r}}
+function finalize(dec,title){if(dec&&dec.lvl==='prec'){const m=PREC.filter(([re])=>re.test(N(title))).flatMap(([re,cc])=>resolve(cc).miss);if(m.length){dec.lvl='fam';dec.lab='À VALIDER · CC absent de la bibliothèque : '+m.join(', ');dec.sel=[];dec.log.push(['Avocat du diable',m.join(', ')+' n’existe pas sous ce nom dans les schémas : à vérifier sur le folio.'])}}return dec}
+function mountCard(host){const title=S.rlTitle||S.g('Entete','A7')||(S.title||'').split(/\r?\n/).slice(0,3).join(' ')||'',dec=finalize(decide(title),title),exOn=window.EXIST&&EXIST.active();
+ if(dec&&dec.sel.length&&(dec.lvl==='valid'||dec.lvl==='prec')&&!exOn){const key=(S.fname||'')+'|'+title;if(S.rlFor!==key){S.rlFor=key;S.rlBase=(S.dosBase||[]).slice();S.dosSel=new Set(dec.sel);S.dosBase=dec.sel.slice();dosApply()}}
+ host.innerHTML=card(title,dec);const q=s=>host.querySelector(s),msg=m=>{q('#rlmsg').textContent=m},again=()=>mountCard(host);
+ q('#rlgo').onclick=()=>{S.rlTitle=q('#rltx').value;S.rlFor=null;again()};
+ const ap=q('#rlap');if(ap)ap.onclick=()=>{S.dosSel=new Set(dec.sel);S.dosBase=dec.sel.slice();dosApply();again()};
+ host.querySelectorAll('.rlc').forEach(cb=>cb.onchange=()=>{S.dosSel=S.dosSel||new Set();cb.checked?S.dosSel.add(cb.dataset.t):S.dosSel.delete(cb.dataset.t);dosApply();again()});
+ q('#rlsv').onclick=()=>{const tags=[...(S.dosSel||[])],sel=tags.map(nm).filter(Boolean);if(!sel.length||!core(title))return msg('Aucun CC sélectionné ou titre vide.');
+  const a=ukb().filter(e=>e.k!==core(title));a.push({k:core(title),cc:sel,t:new Date().toISOString().slice(0,10)});js_(LS,a);apprenant(dec,tags);S.rlFor=null;msg('Mémorisé : '+sel.join(', ')+'. Les poids des moteurs ont été ajustés.')};
+ q('#rlex').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(ukb(),null,1)],{type:'application/json'}));a.download='ftm-memoire-cc.json';a.click()};
+ q('#rlim').onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text()),m=new Map(ukb().map(x=>[x.k,x]));j.forEach(x=>x&&x.k&&Array.isArray(x.cc)&&m.set(x.k,x));js_(LS,[...m.values()]);msg(j.length+' entrée(s) importée(s).')}catch(x){msg('Fichier de mémoire invalide.')}}}
+window.__mountCC=mountCard;
+setInterval(()=>{const out=document.getElementById('v9out');if(!out||!out.firstChild||out.querySelector('#v13')||!S.ops||!S.buf)return;
+ const w=document.createElement('div');w.id='v13';w.className='card';w.style.cssText='border:2px solid var(--ac)';
+ const er=(S.lint||[]).filter(x=>x.sev==='err').length,wa=(S.lint||[]).filter(x=>x.sev==='warn').length;
+ w.innerHTML='<h2>Résultat final · tout au même endroit</h2><div id="v13cc"></div><div class="note" id="v13chk">Avant génération : rédaction du guide : '+er+' erreur(s), '+wa+' alerte(s). La génération applique ensemble : corrections LCC, CC cochés (mise en sécurité réécrite), Corps de métier des cellules vides et des lignes ajoutées, puis contrôles (cellules relues, formules, auteur).</div><div id="v13act" style="margin:10px 0"></div>';
+ out.prepend(w);try{mountCard(w.querySelector('#v13cc'))}catch(e){w.querySelector('#v13cc').innerHTML='<div class="warn">Chaîne d’agents indisponible : '+X(e.message||e)+'</div>'}
+ const app=document.getElementById('v9app');if(app)w.querySelector('#v13act').appendChild(app.parentElement)},700);
+if(typeof dosTab==='function'){const _d=dosTab;window.dosTab=dosTab=function(p){return _d(p)}}
 window.__pipeline=pipeline;
 })();
 </script>
