@@ -345,34 +345,40 @@ async function shiftOthers(z,pT,SN,at,n,touched){
   for(const tp of tg('table')){if(!z.file(tp))continue;const t=await z.file(tp).async('string'),t2=t.replace(/(<(?:table|autoFilter)\b[^>]*\sref=")([^"]*)"/g,(m,p,v)=>p+(n>0?shR(v,at,n):shRdel(v,at))+'"');if(t2!==t){z.file(tp,t2);touched.add(tp)}}}
 
 /* ===== v14 : géométrie commune (formes Excel + export JPEG) ===== */
-function figLayout(f){const cx=f.cx,cy=f.cy,BW=319219,BH=323530,M=8000,gap=.2*cx,minA=.07*cx;
-  const L=(f.marks||[]).map(m=>{const tx=Math.round(m.x*cx),ty=Math.round(m.y*cy);let side=m.side==='L'||m.side==='R'?m.side:(m.x<.5?'L':'R');
-    const room=s=>s==='L'?tx-M-BW:cx-M-BW-tx;if(room(side)<minA)side=side==='L'?'R':'L';
-    const bx=Math.round(side==='L'?Math.max(M,tx-gap-BW):Math.min(cx-M-BW,tx+gap));
-    return{rep:m.rep,side,bx,by:Math.round(Math.min(cy-BH-M,Math.max(M,ty-BH/2))),BW,BH,tx,ty}});
-  ['L','R'].forEach(s=>{const c=L.filter(m=>m.side===s).sort((a,b)=>a.ty-b.ty);let y=M;c.forEach(m=>{m.by=Math.max(m.by,y);y=m.by+BH+40000});let z=cy-M;c.reverse().forEach(m=>{m.by=Math.round(Math.min(m.by,z-BH));z=m.by-40000})});
-  L.forEach(m=>{m.sx=m.side==='L'?m.bx+m.BW:m.bx;m.sy=m.by+Math.round(m.BH/2)});return L}
-/* Image aplatie (photo + flèches + rectangles Rep) en JPEG : largeur 900–2400 px, hauteur ≤ 10 × largeur */
+function figLayout(f){
+  /* Repères HORS de la photo (marges gauche/droite), flèche rouge entrante, cadre rouge autour de chaque CC */
+  const cx=f.cx,cy=f.cy,BW=368355,BH=375971,GAP=180000,def=f.box||[.06,.08];
+  const P=(f.marks||[]).map(m=>{const fw=Math.round((m.w||def[0])*cx),fh=Math.round((m.h||def[1])*cy);
+    return{rep:m.rep,side:m.side==='L'||m.side==='R'?m.side:'',fw,fh,fx:Math.round(Math.max(0,Math.min(cx-fw,m.x*cx-fw/2))),fy:Math.round(Math.max(0,Math.min(cy-fh,m.y*cy-fh/2)))}});
+  /* côté automatique : sur une même rangée, les CC de gauche partent à gauche et ceux de droite à droite */
+  const rows=[];P.slice().sort((a,b)=>a.fy-b.fy).forEach(p=>{const r=rows[rows.length-1];if(r&&p.fy-r[0].fy<r[0].fh/2)r.push(p);else rows.push([p])});
+  rows.forEach(r=>{r.sort((a,b)=>a.fx-b.fx).forEach((p,i)=>{if(!p.side)p.side=(r.length>1?i<Math.ceil(r.length/2):p.fx+p.fw/2<cx/2)?'L':'R'})});
+  const ML=P.some(p=>p.side==='L')?BW+GAP:0,MR=P.some(p=>p.side==='R')?BW+GAP:0;
+  P.forEach(p=>{p.fx+=ML;p.BW=BW;p.BH=BH;p.bx=p.side==='L'?0:ML+cx+GAP;p.by=Math.round(Math.max(0,Math.min(cy-BH,p.fy+p.fh/2-BH/2)))});
+  ['L','R'].forEach(s=>{const c=P.filter(p=>p.side===s).sort((a,b)=>a.by-b.by);let y=0;c.forEach(p=>{p.by=Math.max(p.by,y);y=p.by+BH+40000});let z=cy;c.reverse().forEach(p=>{p.by=Math.round(Math.min(p.by,z-BH));z=p.by-40000})});
+  P.forEach(p=>{p.sx=p.side==='L'?p.bx+BW:p.bx;p.sy=p.by+Math.round(BH/2);p.tx=p.side==='L'?p.fx:p.fx+p.fw;p.ty=p.fy+Math.round(p.fh/2)});
+  return{W:ML+cx+MR,H:cy,ML,marks:P}}
+/* Dessin unique (aperçus et JPEG). Le numéro de figure n'est JAMAIS dessiné dans l'image. */
+function figPaint(img,f,width){
+  const L=figLayout(f),s=width/L.W,c=document.createElement('canvas');c.width=Math.round(width);c.height=Math.max(1,Math.round(L.H*s));
+  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,L.ML*s,0,f.cx*s,f.cy*s);
+  L.marks.forEach(m=>{
+    g.strokeStyle='#ff0000';g.fillStyle='#ff0000';
+    g.lineWidth=Math.max(2,28575*s);g.strokeRect(m.fx*s,m.fy*s,m.fw*s,m.fh*s);
+    const sx=m.sx*s,sy=m.sy*s,tx=m.tx*s,ty=m.ty*s,lw=Math.max(1.5,15875*s),a=Math.atan2(ty-sy,tx-sx),hl=lw*5,hw=lw*2.3,x0=tx-Math.cos(a)*hl,y0=ty-Math.sin(a)*hl;
+    g.lineWidth=lw;g.beginPath();g.moveTo(sx,sy);g.lineTo(x0,y0);g.stroke();
+    g.beginPath();g.moveTo(tx,ty);g.lineTo(x0+Math.sin(a)*hw,y0-Math.cos(a)*hw);g.lineTo(x0-Math.sin(a)*hw,y0+Math.cos(a)*hw);g.closePath();g.fill();
+    const lb=Math.max(2,25400*s),x=m.bx*s+lb/2,y=m.by*s+lb/2,w=m.BW*s-lb,h=m.BH*s-lb;
+    g.fillStyle='#fff';g.fillRect(x,y,w,h);g.strokeStyle='#000';g.lineWidth=lb;g.strokeRect(x,y,w,h);
+    g.fillStyle='#000';g.font='bold '+Math.round(139700*s)+'px Arial';g.textAlign='center';g.textBaseline='middle';g.fillText(String(m.rep),x+w/2,y+h/2);
+  });
+  c._L=L;c._cx=f.cx;return c}
+/* JPEG joint à la FTM : largeur 900–1200 px (guide §2.10.2.3), 400 Ko visés ; la taille prime sur le poids */
 async function figJpeg(f){
   const img=await new Promise((ok,ko)=>{const u=URL.createObjectURL(new Blob([f.bytes],{type:'image/jpeg'})),im=new Image();im.onload=()=>{URL.revokeObjectURL(u);ok(im)};im.onerror=()=>ko(new Error('photo illisible'));im.src=u});
-  let W=Math.min(2400,Math.max(900,img.naturalWidth||900)),s=W/f.cx,H=Math.round(f.cy*s);
-  if(H>10*W){H=10*W}
-  if(H<1)H=1;
-  const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
-  const LB=f.no?Math.round(330000*s):0;c.height=H+LB;g.fillStyle='#fff';g.fillRect(0,0,W,H+LB);g.drawImage(img,0,0,W,H);
-  figLayout(f).forEach(m=>{
-    const sx=m.sx*s,sy=m.sy*s,tx=m.tx*s,ty=m.ty*s,lw=Math.max(2,15875*s);
-    g.strokeStyle='#ff0000';g.fillStyle='#ff0000';g.lineWidth=lw;g.lineCap='butt';
-    const a=Math.atan2(ty-sy,tx-sx),hl=lw*4.2,hw=lw*2.1,bx0=tx-Math.cos(a)*hl,by0=ty-Math.sin(a)*hl;
-    g.beginPath();g.moveTo(sx,sy);g.lineTo(bx0,by0);g.stroke();
-    g.beginPath();g.moveTo(tx,ty);g.lineTo(bx0+Math.sin(a)*hw,by0-Math.cos(a)*hw);g.lineTo(bx0-Math.sin(a)*hw,by0+Math.cos(a)*hw);g.closePath();g.fill();
-    const x=m.bx*s,y=m.by*s,w=m.BW*s,h=m.BH*s;
-    g.fillStyle='#fff';g.fillRect(x,y,w,h);g.strokeStyle='#000';g.lineWidth=Math.max(2,28575*s);g.strokeRect(x,y,w,h);
-    g.fillStyle='#000';g.font='bold '+Math.round(127000*s)+'px Arial';g.textAlign='center';g.textBaseline='middle';g.fillText(String(m.rep),x+w/2,y+h/2);
-  });
-  if(f.no){const w=620000*s,h=270000*s,x=(W-w)/2,y=H+30000*s;g.fillStyle='#fff';g.fillRect(x,y,w,h);g.strokeStyle='#000';g.lineWidth=Math.max(2,28575*s);g.strokeRect(x,y,w,h);g.fillStyle='#000';g.font='bold '+Math.round(127000*s)+'px Arial';g.textAlign='center';g.textBaseline='middle';g.fillText('Fig'+f.no,W/2,y+h/2)}
-  const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.92));
-  return{bytes:new Uint8Array(await b.arrayBuffer()),w:W,h:c.height,canvas:c}}
+  const L=figLayout(f),W=Math.min(1200,Math.max(900,Math.round((img.naturalWidth||900)*L.W/f.cx))),c=figPaint(img,f,W);
+  let b,q=.92;do{b=await new Promise(r=>c.toBlob(r,'image/jpeg',q));q-=.08}while(b.size>400000&&q>.55);
+  return{bytes:new Uint8Array(await b.arrayBuffer()),w:c.width,h:c.height,canvas:c}}
 function addJpg(gl){const o=S.out;if(!o||!o.jpegs||!o.jpegs.length)return;
   o.jpegs.forEach(j=>{const b=document.createElement('button');b.className='s';b.style.margin='8px 6px 0 0';b.textContent='Télécharger l’image JPEG ('+j.name+' · '+j.w+'×'+j.h+' px)';
     b.onclick=async()=>{try{const dl=window.claude&&await claude.use('downloads');if(!dl)throw 0;await dl.save({filename:j.name,data:j.bytes})}catch(e){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([j.bytes],{type:'image/jpeg'}));a.download=j.name;a.click()}};
@@ -406,31 +412,32 @@ async function genXlsm(JSZip,buf,o){const z=await JSZip.loadAsync(buf),log=[],jp
       let last=0;for(const a of D.matchAll(/<xdr:twoCellAnchor[\s\S]*?<\/xdr:twoCellAnchor>/g)){const f=/<xdr:from><xdr:col>(\d+)<\/xdr:col>/.exec(a[0]),t=/<xdr:to><xdr:col>\d+<\/xdr:col><xdr:colOff>-?\d+<\/xdr:colOff><xdr:row>(\d+)<\/xdr:row>/.exec(a[0]);if(f&&t&&+f[1]<=27)last=Math.max(last,+t[1])}
       for(const a of D.matchAll(/<xdr:oneCellAnchor[\s\S]*?<\/xdr:oneCellAnchor>/g)){const f=/<xdr:from><xdr:col>(\d+)<\/xdr:col>[\s\S]*?<xdr:row>(\d+)<\/xdr:row>/.exec(a[0]),e=/<xdr:ext cx="\d+" cy="(\d+)"/.exec(a[0]);if(f&&e&&+f[1]<=27)last=Math.max(last,+f[2]+Math.ceil(+e[1]/190500))}
       last=Math.max(last,nextRow);const mid=Math.max(100,...[...D.matchAll(/<xdr:cNvPr id="(\d+)"/g)].map(m=>+m[1]))+1,cx=fig.cx,cy=fig.cy;
-      const BW=319219,BH=323530;let sh='',k=1;
-      figLayout(fig).forEach(m=>{const {bx,by,sx,sy,tx,ty}=m;
+      const LAY=figLayout(fig),GW=LAY.W;let sh='',k=1;
+      LAY.marks.forEach(m=>{const {bx,by,sx,sy,tx,ty,BW,BH}=m;
+        sh+='<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="'+(mid+k++)+'" name="Cadre CC Rep'+m.rep+'"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="'+m.fx+'" y="'+m.fy+'"/><a:ext cx="'+m.fw+'" cy="'+m.fh+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln w="28575"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln></xdr:spPr></xdr:sp>';
         const x0=Math.min(sx,tx),y0=Math.min(sy,ty),w=Math.abs(tx-sx),h=Math.abs(ty-sy);
         const rid0=mid+k++,lid=mid+k++;
         sh+='<xdr:cxnSp macro=""><xdr:nvCxnSpPr><xdr:cNvPr id="'+lid+'" name="Fleche Rep'+m.rep+'"/><xdr:cNvCxnSpPr><a:stCxn id="'+rid0+'" idx="'+(m.side==='L'?3:1)+'"/></xdr:cNvCxnSpPr></xdr:nvCxnSpPr><xdr:spPr bwMode="auto"><a:xfrm'+(sx>tx?' flipH="1"':'')+(sy>ty?' flipV="1"':'')+'><a:off x="'+Math.round(x0)+'" y="'+Math.round(y0)+'"/><a:ext cx="'+Math.round(w)+'" cy="'+Math.round(h)+'"/></a:xfrm><a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom><a:ln w="15875"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:headEnd/><a:tailEnd type="triangle" w="med" len="med"/></a:ln></xdr:spPr></xdr:cxnSp>'
-        +'<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="'+rid0+'" name="Repere '+m.rep+'"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr><xdr:spPr bwMode="auto"><a:xfrm><a:off x="'+bx+'" y="'+by+'"/><a:ext cx="'+BW+'" cy="'+BH+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln w="28575"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:miter lim="800000"/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr" upright="1"/><a:lstStyle/><a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="fr-FR" sz="1000" b="1"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="Arial"/><a:cs typeface="Arial"/></a:rPr><a:t>'+m.rep+'</a:t></a:r></a:p></xdr:txBody></xdr:sp>'});
-      const pic='<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="'+(mid+k++)+'" name="Photo armoire"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="'+rid+'"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>';
+        +'<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="'+rid0+'" name="Repere '+m.rep+'"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr><xdr:spPr bwMode="auto"><a:xfrm><a:off x="'+bx+'" y="'+by+'"/><a:ext cx="'+BW+'" cy="'+BH+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln w="28575"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:miter lim="800000"/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr" upright="1"/><a:lstStyle/><a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="fr-FR" sz="1100" b="1"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="Arial"/><a:cs typeface="Arial"/></a:rPr><a:t>'+m.rep+'</a:t></a:r></a:p></xdr:txBody></xdr:sp>'});
+      const pic='<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="'+(mid+k++)+'" name="Photo armoire"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="'+rid+'"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="'+LAY.ML+'" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>';
       /* groupe = photo + flèches + rectangles Rep (le numéro de figure reste HORS du groupe) */
-      const anc='<xdr:oneCellAnchor><xdr:from><xdr:col>8</xdr:col><xdr:colOff>256310</xdr:colOff><xdr:row>'+(last+1)+'</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="'+cx+'" cy="'+cy+'"/><xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="'+mid+'" name="Groupe Fig'+fig.no+' (image, fleches, reperes)"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/><a:chOff x="0" y="0"/><a:chExt cx="'+cx+'" cy="'+cy+'"/></a:xfrm></xdr:grpSpPr>'+pic+sh+'</xdr:grpSp><xdr:clientData/></xdr:oneCellAnchor>';
+      const anc='<xdr:oneCellAnchor><xdr:from><xdr:col>8</xdr:col><xdr:colOff>256310</xdr:colOff><xdr:row>'+(last+1)+'</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="'+GW+'" cy="'+cy+'"/><xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="'+mid+'" name="Groupe Fig'+fig.no+' (image, fleches, reperes)"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+GW+'" cy="'+cy+'"/><a:chOff x="0" y="0"/><a:chExt cx="'+GW+'" cy="'+cy+'"/></a:xfrm></xdr:grpSpPr>'+pic+sh+'</xdr:grpSp><xdr:clientData/></xdr:oneCellAnchor>';
       /* numéro de figure : zone de texte séparée, placée sous le groupe */
       const dRow=(()=>{const m=/<sheetFormatPr[^>]*defaultRowHeight="([\d.]+)"/.exec(T);return m?+m[1]:15})(),rowH=r1=>{const m=new RegExp('<row r="'+r1+'"[^>]*?\\sht="([\\d.]+)"').exec(T);return (m?+m[1]:dRow)*12700};
       let r0=last+1,yAcc=0,hh=rowH(r0+1);while(yAcc+hh<cy&&r0<last+400){yAcc+=hh;r0++;hh=rowH(r0+1)}
       const LH=230000,lOff=Math.max(0,Math.min(Math.round(cy-yAcc)+15000,Math.round(hh)-1));
-      const LW=620000,pos=figCol(T,8,256310+Math.max(0,Math.round((cx-LW)/2)));nextRow=r0+3;
-      const lab='<xdr:oneCellAnchor><xdr:from><xdr:col>'+pos.col+'</xdr:col><xdr:colOff>'+pos.off+'</xdr:colOff><xdr:row>'+r0+'</xdr:row><xdr:rowOff>'+lOff+'</xdr:rowOff></xdr:from><xdr:ext cx="'+LW+'" cy="270000"/><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="'+(mid+k++)+'" name="Numero Fig'+fig.no+'"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr><xdr:spPr bwMode="auto"><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+LW+'" cy="270000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln w="28575"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:miter lim="800000"/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="overflow" wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="fr-FR" sz="1000" b="1"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="Arial"/><a:cs typeface="Arial"/></a:rPr><a:t>Fig'+fig.no+'</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:oneCellAnchor>';
+      const LW=360000,pos=figCol(T,8,256310+LAY.ML+Math.max(0,Math.round((cx-LW)/2)));nextRow=r0+3;
+      const lab='<xdr:oneCellAnchor><xdr:from><xdr:col>'+pos.col+'</xdr:col><xdr:colOff>'+pos.off+'</xdr:colOff><xdr:row>'+r0+'</xdr:row><xdr:rowOff>'+lOff+'</xdr:rowOff></xdr:from><xdr:ext cx="360000" cy="360000"/><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="'+(mid+k++)+'" name="Numero Fig'+fig.no+'"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr><xdr:spPr bwMode="auto"><a:xfrm><a:off x="0" y="0"/><a:ext cx="360000" cy="360000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FFC000"/></a:solidFill><a:ln w="19050"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:miter lim="800000"/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="fr-FR" sz="1000" b="1"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="Arial"/></a:rPr><a:t>'+fig.no+'</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:oneCellAnchor>';
       /* export JPEG de l’ensemble (photo + flèches + repères), embarqué dans le même fichier et proposé au téléchargement */
       let jpAnc='';
       if(typeof document!=='undefined'){try{const jp=await figJpeg(fig);
         let ss='';try{ss=await rd('xl/sharedStrings.xml')}catch(e){}const dm2=/DMC-[A-Za-z0-9-]+/i.exec(ss+T),dmc=(dm2?dm2[0]:'FTM').replace(/-+$/,'').replace(/[^A-Za-z0-9_-]/g,'_'),jn=dmc+'_Fig'+fig.no+'.jpeg',mp2='xl/media/'+jn;
         z.file(mp2,jp.bytes);const ids2=[...R.matchAll(/Id="rId(\d+)"/g)].map(m=>+m[1]),rid2='rId'+(Math.max(0,...ids2)+1);
         R=R.replace('</Relationships>','<Relationship Id="'+rid2+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/'+jn+'"/></Relationships>');
-        jpAnc='<xdr:oneCellAnchor><xdr:from><xdr:col>8</xdr:col><xdr:colOff>256310</xdr:colOff><xdr:row>'+(last+1)+'</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="'+cx+'" cy="'+cy+'"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="'+(mid+k++)+'" name="JPEG '+jn+'" descr="Image JPEG '+jp.w+'x'+jp.h+' px de la Fig'+fig.no+' (photo + fleches + reperes)" hidden="1"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="'+rid2+'"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>';
+        jpAnc='<xdr:oneCellAnchor><xdr:from><xdr:col>8</xdr:col><xdr:colOff>256310</xdr:colOff><xdr:row>'+(last+1)+'</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="'+GW+'" cy="'+cy+'"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="'+(mid+k++)+'" name="JPEG '+jn+'" descr="Image JPEG '+jp.w+'x'+jp.h+' px de la Fig'+fig.no+' (photo + fleches + reperes)" hidden="1"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="'+rid2+'"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+GW+'" cy="'+cy+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>';
         jpegOut.push({name:jn,bytes:jp.bytes,w:jp.w,h:jp.h});log.push('Image JPEG '+jn+' ('+jp.w+'×'+jp.h+' px) enregistrée dans le fichier (image masquée « JPEG … ») et proposée au téléchargement')}
       catch(e){log.push('⚠ Export JPEG impossible : '+(e.message||e))}}
-      D=D.replace('</xdr:wsDr>',anc+lab+jpAnc+'</xdr:wsDr>');z.file(dp,D);z.file(rp,R);log.push('Figure '+fig.no+' ajoutée (ligne '+(last+2)+', colonne I) : groupe image+flèches+repères, numéro « Fig'+fig.no+' » séparé sous le groupe')}}
+      D=D.replace('</xdr:wsDr>',anc+lab+jpAnc+'</xdr:wsDr>');z.file(dp,D);z.file(rp,R);log.push('Figure '+fig.no+' ajoutée (ligne '+(last+2)+', colonne I) : groupe image+flèches+repères, numéro '+fig.no+' dans un carré orange 1 × 1 cm sous le groupe (absent du JPEG)')}}
   z.file(pT,T);
   if(pS&&o.rev){let S=await rd(pS),done=false;for(let r=13;r<=26&&!done;r++){const m=new RegExp('<c r="A'+r+'"[^>]*?(?:/>|>([\\s\\S]*?)</c>)').exec(S);
       if(m&&!(m[1]&&/<v>|<is>/.test(m[1]))){for(const [c,v] of [['A',o.rev.idx],['C',xSerial(o.rev.date)],['F',o.rev.name],['J',o.rev.desc],['P',o.rev.pages]]){const x=xSet(S,c+r,v);if(x)S=x}
@@ -450,6 +457,8 @@ if(typeof module!=='undefined')module.exports.genXlsm=genXlsm;
 
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const D=JSON.parse($('#d').textContent),E=Engine(D);let S={};
+(()=>{const B={SYC_armoire_systeme:[.03,.024,.4],SYP_armoire:[.03,.042,.4],Armoire_rouge:[.036,.058,.15],SYP_panneau_additionnel:[.032,.09,0],Barres_CC_3D:[.03,.2,0]};
+for(const k in D.photos){const b=B[k]||[.05,.06,0];D.photos[k].box=[b[0],b[1]];D.photos[k].labels.forEach(l=>{if(l[4]!=='manuel')l[2]=Math.min(1,l[2]+b[1]*b[2])})}})();
 $('#st').textContent=D.hsd+' · '+D.nets.length+' lignes · '+Object.keys(D.dev).length+' appareils · LCC '+D.lccdate;
 $('#meta').textContent='Liaisons inter-folios résolues : '+E.nres+' / '+D.links.length+' ; '+E.amb.length+' à vérifier manuellement (signalées dans les résultats si elles concernent le chemin tracé).';
 const LOCN={SYP:'armoire SYP (panneau additionnel de l’armoire système)',SYC:'armoire SYC (armoire système)'};
@@ -550,14 +559,13 @@ function genTab(p){const st=steps();S.st=st;
  '<div class="mut" id="cvmsg" style="margin:8px 0;font-size:13px"></div><canvas id="cv" style="max-width:100%;border:1px solid var(--bd);border-radius:8px" hidden></canvas>'+
  '<div class="row" style="margin-top:10px"><div><label>Autre photo (facultatif) — puis cliquer sur le disjoncteur</label><input type="file" id="ph" accept="image/*"></div><div style="flex:0 0 auto"><button id="mk">Générer le .xlsm corrigé</button></div></div><div id="gl" class="mut" style="margin-top:8px;white-space:pre-wrap"></div></div>';
  loadPhoto().then(draw);$('#ph').onchange=e=>{const fl=e.target.files[0];if(!fl)return;const im=new Image();im.onload=()=>{S.photo={key:'upload',img:im,auto:false};S.marks=[];draw()};im.src=URL.createObjectURL(fl)};
- $('#cv').onclick=e=>{const cv=$('#cv');if(!S.photo)return;const r=cv.getBoundingClientRect(),n=S.st.it.length;if(S.marks.length>=n&&!S.photo.auto)return;const m={x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height};if(S.photo.auto)S.marks=[m];else S.marks.push(m);S.photo.auto=false;draw()};
+ $('#cv').onclick=e=>{const cv=$('#cv');if(!S.photo)return;const r=cv.getBoundingClientRect(),n=S.st.it.length;if(S.marks.length>=n&&!S.photo.auto)return;const L=cv._L,m={x:((e.clientX-r.left)/r.width*(L?L.W:1)-(L?L.ML:0))/(L?cv._cx:1),y:(e.clientY-r.top)/r.height};if(m.x<0||m.x>1)return;if(S.photo.auto)S.marks=[m];else S.marks.push(m);S.photo.auto=false;draw()};
  $('#mk').onclick=()=>makeFile($('#gl'))}
 function loadPhoto(){return new Promise(r=>{if(!S.photo||S.photo.img)return r();const im=new Image();im.onload=()=>{S.photo.img=im;r()};im.src='data:image/jpeg;base64,'+D.photos[S.photo.key].jpg})}
 function draw(){const cv=$('#cv');if(!cv)return;const st=S.st;if(!S.photo||!S.photo.img){$('#cvmsg').textContent='Aucune photo de la bibliothèque ne contient ce CC : ajoutez une photo de l’armoire (facultatif).';return}
  const im=S.photo.img,sc=Math.min(1,1000/im.width);cv.width=im.width*sc;cv.height=im.height*sc;cv.hidden=false;const c=cv.getContext('2d');c.drawImage(im,0,0,cv.width,cv.height);
- S.marks.forEach((m,i)=>{if(!st.it[i])return;const px=m.x*cv.width,py=m.y*cv.height,bw=44,bh=34,bx=Math.min(cv.width-bw-6,Math.max(6,px+(m.x<.5?.2:-.2)*cv.width-bw/2)),by=Math.min(cv.height-bh-6,Math.max(6,py-.28*cv.height));
-  const ax=bx+bw/2,ay=py>by+bh?by+bh:by+bh/2,L=Math.hypot(px-ax,py-ay)||1,ux=(px-ax)/L,uy=(py-ay)/L;c.strokeStyle=c.fillStyle='#f00';c.lineWidth=3;c.beginPath();c.moveTo(ax,ay);c.lineTo(px-ux*10,py-uy*10);c.stroke();
-  c.beginPath();c.moveTo(px,py);c.lineTo(px-ux*16-uy*7,py-uy*16+ux*7);c.lineTo(px-ux*16+uy*7,py-uy*16-ux*7);c.fill();c.fillStyle='#fff';c.strokeStyle='#000';c.fillRect(bx,by,bw,bh);c.strokeRect(bx,by,bw,bh);c.fillStyle='#000';c.font='bold 20px Arial';c.textAlign='center';c.textBaseline='middle';c.fillText(String(st.it[i].rep),bx+bw/2,by+bh/2)});
+ {const up=S.photo.key==='upload',k=up?null:D.photos[S.photo.key],fc=figPaint(im,{cx:3058900,cy:Math.round(3058900*im.height/im.width),box:k&&k.box,marks:S.marks.slice(0,st.it.length).map((m,i)=>({x:m.x,y:m.y,rep:st.it[i].rep}))},1100);
+  cv.width=fc.width;cv.height=fc.height;c.drawImage(fc,0,0);cv._L=fc._L;cv._cx=fc._cx}
  $('#cvmsg').textContent=S.photo.key==='upload'?(S.marks.length<st.it.length?'Cliquez sur le disjoncteur '+st.it[S.marks.length].f.label+'.':'Repérage terminé.'):'Photo de la bibliothèque : '+D.photos[S.photo.key].desc+' — repérage automatique (clic pour corriger).'}
 async function makeFile(gl){if(window.EXIST&&EXIST.active()&&!S.exStd)return await EXIST.make(gl);const st=steps();S.st=st;if(!st.it.length)return gl.textContent='Aucun CC sélectionné.';await loadPhoto();
  const edits=[];const mkE=(o,verb,txt)=>({row:o.row,text:txt,runs:window.ftmRuns?ftmRuns(verb):null,lines:txt.split('\n').map((t,i)=>({text:t,runs:window.ftmRuns?ftmRuns(verb,i):null})),clearInduced:1});S.ops.forEach(o=>{if(/d[eé]consigner/i.test(o.tx))edits.push(mkE(o,'Enclencher',st.l2));else if(/consigner/i.test(o.tx))edits.push(mkE(o,'Déclencher',st.l1))});
@@ -565,7 +573,7 @@ async function makeFile(gl){if(window.EXIST&&EXIST.active()&&!S.exStd)return awa
  let figure=null;const ph=S.photo;if(ph&&ph.img&&S.marks.length>=st.it.length){let bytes,w,h;
    if(ph.key!=='upload'){bytes=Uint8Array.from(atob(D.photos[ph.key].jpg),c=>c.charCodeAt(0));w=D.photos[ph.key].w;h=D.photos[ph.key].h}
    else{const c=document.createElement('canvas'),sc=Math.min(1,1200/ph.img.width);c.width=ph.img.width*sc;c.height=ph.img.height*sc;c.getContext('2d').drawImage(ph.img,0,0,c.width,c.height);const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.88));bytes=new Uint8Array(await b.arrayBuffer());w=c.width;h=c.height}
-   const cx=3058900;figure={bytes,cx,cy:Math.min(3000000,Math.round(cx*h/w)),no:st.fig,marks:st.it.map((x,i)=>({x:S.marks[i].x,y:S.marks[i].y,rep:x.rep}))}}
+   let cx=3058900,cy=Math.round(cx*h/w);if(cy>3400000){cy=3400000;cx=Math.round(cy*w/h)}figure={bytes,cx,cy,box:ph.key!=='upload'?D.photos[ph.key].box:null,manual:ph.key==='upload'||!ph.auto,no:st.fig,marks:st.it.map((x,i)=>({x:S.marks[i].x,y:S.marks[i].y,rep:x.rep}))}}
  const rev=nextRev(S.lastRev),nm=$('#wr').value;
  const r=await genXlsm(JSZip,S.buf,{edits,figure,ops:S.ops.map(p=>({row:p.row,no:p.no})),rev:{idx:rev,date:new Date(),name:nm,signName:nm,desc:'Modification de la mise en sécurité : consignation électrique ciblée (disjoncteur '+st.it.map(x=>x.f.label).join(', ')+').',pages:'Tâche de maintenance'}});
  if(!figure)r.log.push('Pas de figure ajoutée (aucune photo repérée) : à insérer manuellement.');
@@ -970,8 +978,7 @@ function drawPhoto(){const cv=document.getElementById('dcv'),msg=document.getEle
   if(!S.photo){cv.hidden=true;msg.textContent='Aucune photo de la bibliothèque ne repère ce CC : ajoutez une photo dans l’onglet « Fichier corrigé » (facultatif).';return}
   loadPhoto().then(()=>{const im=S.photo.img,sc=Math.min(1,520/im.width);cv.width=im.width*sc;cv.height=im.height*sc;cv.hidden=false;
     const c=cv.getContext('2d');c.drawImage(im,0,0,cv.width,cv.height);
-    S.marks.forEach((mk,i)=>{const x=mk.x*cv.width,y=mk.y*cv.height;c.lineWidth=3;c.strokeStyle='#f00';c.beginPath();c.arc(x,y,16,0,7);c.stroke();
-      c.fillStyle='#fff';c.fillRect(x+18,y-12,26,22);c.strokeStyle='#000';c.lineWidth=1.5;c.strokeRect(x+18,y-12,26,22);c.fillStyle='#000';c.font='bold 15px Arial';c.textAlign='center';c.textBaseline='middle';c.fillText(S.maxRep+1+i,x+31,y-1)});
+    {const fc=figPaint(im,{cx:3058900,cy:Math.round(3058900*im.height/im.width),box:D.photos[S.photo.key]&&D.photos[S.photo.key].box,marks:S.marks.map((m,i)=>({x:m.x,y:m.y,rep:S.maxRep+1+i}))},900);cv.width=fc.width;cv.height=fc.height;c.drawImage(fc,0,0)}
     msg.textContent='Photo de la bibliothèque : '+D.photos[S.photo.key].desc+(S.marks.length<S.prim.length?' — tous les CC ne sont pas repérés sur cette photo (la figure ne sera pas ajoutée automatiquement).':'')})}
 
 /* ---------- consensus multi-méthodes ---------- */
@@ -1756,7 +1763,7 @@ async function make(gl){const st=STATE;if(!st||!st.usable){gl.textContent='Aucun
       const f=findPhoto(S.prim[0].label);if(f){S.photo={key:f.k,img:null,auto:true};S.marks=[{x:f.x,y:f.y}];for(const q of S.prim.slice(1)){const m=window.findIn&&0;break}}
       await loadPhoto();const ph=S.photo,s2=P.exStep;
       if(ph&&ph.img&&S.marks.length>=s2.it.length){const bytes=Uint8Array.from(atob(D.photos[ph.key].jpg),c=>c.charCodeAt(0)),w=D.photos[ph.key].w,h=D.photos[ph.key].h,cx=3058900;
-        figure={bytes,cx,cy:Math.min(3000000,Math.round(cx*h/w)),no:s2.fig,marks:s2.it.map((x,i)=>({x:S.marks[i].x,y:S.marks[i].y,rep:x.rep}))}}}finally{S.prim=keep.p;S.photo=keep.ph;S.marks=keep.mk}}
+        figure={box:ph.key!=='upload'?D.photos[ph.key].box:null,bytes,cx,cy:Math.min(3000000,Math.round(cx*h/w)),no:s2.fig,marks:s2.it.map((x,i)=>({x:S.marks[i].x,y:S.marks[i].y,rep:x.rep}))}}}finally{S.prim=keep.p;S.photo=keep.ph;S.marks=keep.mk}}
   const rev=nextRev(S.lastRev),nm=$('#wr').value;
   const r=await genXlsm(JSZip,S.buf,{edits:P.edits,figure,ops:S.ops.map(p=>({row:p.row,no:p.no})),rev:{idx:rev,date:new Date(),name:nm,signName:nm,desc:P.revDesc,pages:'Tâche de maintenance'}});
   r.log.push('Tâche induite de la consignation retirée avec l’étape : vérifier le temps d’intervention (Récapitulatif) selon la LCC.');
@@ -2222,13 +2229,11 @@ function figures(){V.fig=[];const all=nz((S.ops||[]).map(o=>o.tx).join(' ')),fou
     if(b&&!keys.includes(b.key))keys.push(b.key);V.fig.push({t,name:D.dev[t][0],hit:b})});
   V.fig.forEach(f=>{rep++;f.rep=rep;f.fig=f.hit?(S.maxFig||0)+1+keys.indexOf(f.hit.key):null});V.keys=keys}
 function drawFigs(){const el=$('#v9fig');if(!V.fig.length){el.innerHTML='';return}
-  let h='<h3>4 · Armoire : CC cités dans la FTM, repérés par un rectangle rouge</h3><div class="tw"><table><tr><th>CC</th><th>Rep</th><th>Fig</th><th>Armoire / image</th></tr>'
+  let h='<h3>4 · Armoire : CC cités dans la FTM, encadrés en rouge, repères hors de la photo</h3><div class="tw"><table><tr><th>CC</th><th>Rep</th><th>Fig</th><th>Armoire / image</th></tr>'
   +V.fig.map(f=>'<tr><td>'+esc(f.name)+'</td><td>'+(f.hit?'Rep'+f.rep:'—')+'</td><td>'+(f.hit?'Fig'+f.fig:'—')+'</td><td>'+(f.hit?esc(D.photos[f.hit.key].desc):'<span class="warn">pas d’image disponible : repère à placer à la main</span>')+'</td></tr>').join('')+'</table></div>';
   h+=V.keys.map((k,i)=>'<div style="margin:8px 0"><b>Fig'+((S.maxFig||0)+1+i)+'</b> — '+esc(D.photos[k].desc)+'<br><canvas id="v9cv'+i+'" style="max-width:100%;border:1px solid var(--bd)"></canvas><br><button class="s" data-i="'+i+'">Télécharger l’image</button></div>').join('');
   el.innerHTML=h;
-  V.keys.forEach((k,i)=>{const P=D.photos[k],im=new Image();im.onload=()=>{const cv=$('#v9cv'+i);cv.width=P.w;cv.height=P.h;const c=cv.getContext('2d');c.drawImage(im,0,0,P.w,P.h);
-    const rw=P.w*.12,rh=Math.max(18,P.h*.022);c.lineWidth=Math.max(3,P.w/250);c.strokeStyle='#e00';c.fillStyle='#e00';c.font='bold '+Math.max(14,P.w/42)+'px Arial';
-    V.fig.filter(f=>f.hit&&f.hit.key===k).forEach(f=>{const x=f.hit.x*P.w,y=f.hit.y*P.h;c.strokeRect(x-rw/2,y-rh/2,rw,rh);c.fillText('Rep'+f.rep,x-rw/2,y-rh/2-6)})};
+  V.keys.forEach((k,i)=>{const P=D.photos[k],im=new Image();im.onload=()=>{const cv=$('#v9cv'+i),fc=figPaint(im,{cx:3058900,cy:Math.round(3058900*P.h/P.w),box:P.box,marks:V.fig.filter(f=>f.hit&&f.hit.key===k).map(f=>({x:f.hit.x,y:f.hit.y,rep:f.rep}))},1100);cv.width=fc.width;cv.height=fc.height;cv.getContext('2d').drawImage(fc,0,0)};
     im.src='data:image/jpeg;base64,'+P.jpg});
   el.querySelectorAll('button[data-i]').forEach(b=>b.onclick=()=>$('#v9cv'+b.dataset.i).toBlob(bl=>{const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download='Fig'+((S.maxFig||0)+1+(+b.dataset.i))+'.png';a.click()}))}
 })();
@@ -2356,17 +2361,18 @@ window.FIG={Z:null,zpath:'',zname:'',photo:null,pos:{},insert:true,cur:0,sig:'',
  labels(){let t=[...(S.dosSel||[])];if(!t.length)t=(S.prim||[]).map(f=>f.t);return t.filter(x=>D.dev[x]).map(x=>D.dev[x][0])},
  /* photo importée, sinon la photo de la bibliothèque qui contient le plus de CC */
  source(labels){if(this.photo)return this.photo;let best=null;for(const k in D.photos){const n=labels.filter(l=>D.photos[k].labels.some(x=>this.key(x[0])===this.key(l))).length;if(n&&(!best||n>best.n))best={k,n}}
-   if(!best)return null;const P=D.photos[best.k];return{id:best.k,desc:P.desc,w:P.w,h:P.h,bytes:Uint8Array.from(atob(P.jpg),c=>c.charCodeAt(0))}},
+   if(!best)return null;const P=D.photos[best.k];return{id:best.k,box:P.box,desc:P.desc,w:P.w,h:P.h,bytes:Uint8Array.from(atob(P.jpg),c=>c.charCodeAt(0))}},
  mark(src,label){const u=this.pos[src.id+'|'+this.key(label)];if(u&&u.x!==undefined)return u;const P=D.photos[src.id];if(!P)return null;
    const c=P.labels.filter(x=>this.key(x[0])===this.key(label)).sort((a,b)=>(b[4]==='manuel'?2:1)*b[3]-(a[4]==='manuel'?2:1)*a[3])[0];return c?{x:c[1],y:c[2],side:u&&u.side}:null},
  build(items,no,log){const src=this.source(items.map(i=>i.label));if(!src){this.warn='image non insérée : aucune photo ne contient ces CC, importez une photo et cliquez sur chaque CC';log&&log.push('⚠ '+this.warn);return null}
-   const marks=[],miss=[];items.forEach(it=>{const m=this.mark(src,it.label);if(m)marks.push({x:m.x,y:m.y,side:(this.pos[src.id+'|'+this.key(it.label)]||{}).side,rep:it.rep});else miss.push(it.label)});
+   const marks=[],miss=[];items.forEach(it=>{const m=this.mark(src,it.label);if(m)marks.push({x:m.x,y:m.y,w:m.w,h:m.h,side:(this.pos[src.id+'|'+this.key(it.label)]||{}).side,rep:it.rep});else miss.push(it.label)});
    if(miss.length){this.warn='CC non repéré(s) sur la photo : '+miss.join(', ');log&&log.push('⚠ '+this.warn)}
    if(!marks.length)return null;let cx=3058900,cy=Math.round(cx*src.h/src.w);if(cy>3400000){cy=3400000;cx=Math.round(cy*src.w/src.h)}
-   return{bytes:src.bytes,cx,cy,no,marks}},
+   return{bytes:src.bytes,box:src.box,cx,cy,no,marks}},
  /* un repère par CC, d'après les phrases « disjoncteur X RepN(FigM) » réellement écrites */
  figures(o,log){this.warn='';if(!this.insert)return[];const by=new Map();
    for(const e of o.edits||[])for(const l of (e.lines&&e.lines.length?e.lines:[e])){const m=/disjoncteur\s+(.+?)\s+Rep(\d+)\s*\(Fig(\d+)\)/.exec(l.text||'');if(!m)continue;const g=by.get(+m[3])||by.set(+m[3],new Map()).get(+m[3]);g.set(this.key(m[1]),{label:m[1],rep:+m[2]})}
+   if(o.figure&&o.figure.manual){this.done=true;return[o.figure]}
    const out=[];for(const [no,g] of by){const f=this.build([...g.values()],no,log);if(f)out.push(f)}
    if(!out.length&&o.figure)out.push(o.figure);if(out.length)this.done=true;return out},
  async fallback(data){if(!this.insert||this.done)return null;const l=this.labels();if(!l.length)return null;
@@ -2385,17 +2391,25 @@ window.FIG={Z:null,zpath:'',zname:'',photo:null,pos:{},insert:true,cur:0,sig:'',
    const src=l.length?this.source(l):null,n0=(S.maxRep||0)+1;this.cur=Math.min(this.cur,Math.max(0,l.length-1));
    el.innerHTML='<div class="sec"><h3>Figure à enregistrer dans la FTM</h3><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-ins style="width:auto"'+(this.insert?' checked':'')+'> Insérer cette image (décocher si la FTM la contient déjà)</label>'
     +(l.length?l.map((x,i)=>{const m=src&&this.mark(src,x),sd=src&&(this.pos[src.id+'|'+this.key(x)]||{}).side||'';return'<div style="display:flex;gap:8px;align-items:center;margin:4px 0"><label style="flex:1"><input type="radio" name="figcur" value="'+i+'" style="width:auto"'+(i===this.cur?' checked':'')+'> '+esc(x)+(m?'':' <span class="warn">à placer</span>')+'</label><select data-side="'+i+'" style="width:auto"><option value="">Repère : auto</option><option value="L"'+(sd==='L'?' selected':'')+'>à gauche</option><option value="R"'+(sd==='R'?' selected':'')+'>à droite</option></select></div>'}).join(''):'<div class="warn">Aucun CC sélectionné.</div>')
-    +'<div class="mut" style="margin:6px 0">Choisissez un CC puis cliquez dessus sur la photo pour le placer ou corriger.</div><label>Autre photo de l’armoire</label><input type="file" accept="image/*" data-ph><div data-cv style="margin-top:8px"></div></div>';
+    +'<div class="mut" style="margin:6px 0">Choisissez un CC puis tracez un cadre autour de son disjoncteur (glisser), ou cliquez dessus pour déplacer le cadre. Vérifiez chaque cadre : le placement automatique est approximatif. Les repères restent hors de la photo.</div><label>Autre photo de l’armoire</label><input type="file" accept="image/*" data-ph><div data-cv style="margin-top:8px"></div></div>';
    el.querySelector('[data-ins]').onchange=e=>{this.insert=e.target.checked};
    el.querySelectorAll('[name=figcur]').forEach(r=>r.onchange=()=>{this.cur=+r.value});
    el.querySelectorAll('[data-side]').forEach(q=>q.onchange=()=>{if(!src)return;const k=src.id+'|'+this.key(l[+q.dataset.side]);this.pos[k]=Object.assign({},this.pos[k],{side:q.value});this.mount()});
    el.querySelector('[data-ph]').onchange=async e=>{const f=e.target.files[0];if(!f)return;const im=new Image();im.src=URL.createObjectURL(f);await im.decode();const sc=Math.min(1,1600/im.width),c=document.createElement('canvas');c.width=Math.round(im.width*sc);c.height=Math.round(im.height*sc);c.getContext('2d').drawImage(im,0,0,c.width,c.height);
      const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.9));this.photo={id:'up'+Date.now(),desc:f.name,w:c.width,h:c.height,bytes:new Uint8Array(await b.arrayBuffer())};this.cur=0;this.mount()};
-   if(!src)return;const marks=[];l.forEach((x,i)=>{const m=this.mark(src,x);if(m)marks.push({x:m.x,y:m.y,side:(this.pos[src.id+'|'+this.key(x)]||{}).side,rep:n0+i})});
+   if(!src)return;const marks=[];l.forEach((x,i)=>{const m=this.mark(src,x);if(m)marks.push({x:m.x,y:m.y,w:m.w,h:m.h,side:(this.pos[src.id+'|'+this.key(x)]||{}).side,rep:n0+i})});
    let cx=3058900,cy=Math.round(cx*src.h/src.w);if(cy>3400000){cy=3400000;cx=Math.round(cy*src.w/src.h)}
-   const jp=await figJpeg({bytes:src.bytes,cx,cy,no:(S.maxFig||0)+1,marks}),cv=jp.canvas;cv.style.cssText='max-width:min(100%,520px);border:1px solid var(--bd);cursor:crosshair';
-   cv.onclick=e=>{const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height*(cv.height/(cv.width*cy/cx));if(y>1||!l[this.cur])return;const k=src.id+'|'+this.key(l[this.cur]);this.pos[k]=Object.assign({},this.pos[k],{x,y});this.cur=Math.min(l.length-1,this.cur+1);this.mount()};
-   const box=el.querySelector('[data-cv]');if(box){box.innerHTML='';box.appendChild(cv)}}};
+   const jp=await figJpeg({bytes:src.bytes,box:src.box,cx,cy,marks}),cv=jp.canvas;cv.style.cssText='max-width:min(100%,520px);border:1px solid var(--bd);cursor:crosshair';
+   cv.style.touchAction='none';let p0=null,snap=null;
+   const at=e=>{const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*cv.width,y:(e.clientY-r.top)/r.height*cv.height}};
+   cv.onpointerdown=e=>{if(!l[this.cur])return;p0=at(e);snap=cv.getContext('2d').getImageData(0,0,cv.width,cv.height);cv.setPointerCapture(e.pointerId)};
+   cv.onpointermove=e=>{if(!p0)return;const p=at(e),g=cv.getContext('2d');g.putImageData(snap,0,0);g.strokeStyle='#f00';g.lineWidth=2;g.strokeRect(p0.x,p0.y,p.x-p0.x,p.y-p0.y)};
+   cv.onpointercancel=()=>{if(p0)cv.getContext('2d').putImageData(snap,0,0);p0=null};
+   cv.onpointerup=e=>{if(!p0)return;const p=at(e),a=p0,L=cv._L,sc=cv.width/L.W,nx=v=>(v/sc-L.ML)/cv._cx,ny=v=>v/sc/L.H;p0=null;
+     const x=nx((a.x+p.x)/2),y=ny((a.y+p.y)/2);if(x<0||x>1||y<0||y>1){cv.getContext('2d').putImageData(snap,0,0);return}
+     const k=src.id+'|'+this.key(l[this.cur]),old=this.mark(src,l[this.cur])||{},drag=Math.abs(p.x-a.x)>8&&Math.abs(p.y-a.y)>8;
+     this.pos[k]=Object.assign({},this.pos[k],{x,y,w:drag?Math.abs(nx(p.x)-nx(a.x)):old.w,h:drag?Math.abs(ny(p.y)-ny(a.y)):old.h});this.cur=Math.min(l.length-1,this.cur+1);this.mount()};
+   const box=el.querySelector('[data-cv]');if(box){box.innerHTML='';box.appendChild(cv);box.insertAdjacentHTML('beforeend','<div style="width:38px;height:38px;margin:8px 0 2px;background:#FFC000;border:2px solid #000;color:#000;font:bold 14px Arial;display:flex;align-items:center;justify-content:center">'+((S.maxFig||0)+1)+'</div><div class="mut">Numéro de figure : ajouté sous la figure dans Excel, pas dans l’image enregistrée.</div>')}}};
 setInterval(()=>FIG.mount(),900);
 </script>
 </body></html>
