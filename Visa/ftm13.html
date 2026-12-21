@@ -345,7 +345,13 @@ async function shiftOthers(z,pT,SN,at,n,touched){
   for(const tp of tg('table')){if(!z.file(tp))continue;const t=await z.file(tp).async('string'),t2=t.replace(/(<(?:table|autoFilter)\b[^>]*\sref=")([^"]*)"/g,(m,p,v)=>p+(n>0?shR(v,at,n):shRdel(v,at))+'"');if(t2!==t){z.file(tp,t2);touched.add(tp)}}}
 
 /* ===== v14 : géométrie commune (formes Excel + export JPEG) ===== */
-function figLayout(f){const cx=f.cx,cy=f.cy,BW=319219,BH=323530;return (f.marks||[]).map((m,i)=>{const tx=Math.round(m.x*cx),ty=Math.round(m.y*cy);let bx=tx+(m.x<.5?.20:-.20)*cx-BW/2,by=ty-.28*cy;bx=Math.round(Math.min(cx-BW-5000,Math.max(5000,bx+(i%2?BW*1.3:0))));by=Math.round(Math.min(cy-BH-5000,Math.max(5000,by)));const sx=bx+BW/2,sy=by+(ty>by+BH?BH:0)+(ty>by+BH?0:BH/2);return{rep:m.rep,bx,by,BW,BH,tx,ty,sx,sy}})}
+function figLayout(f){const cx=f.cx,cy=f.cy,BW=319219,BH=323530,M=8000,gap=.2*cx,minA=.07*cx;
+  const L=(f.marks||[]).map(m=>{const tx=Math.round(m.x*cx),ty=Math.round(m.y*cy);let side=m.side==='L'||m.side==='R'?m.side:(m.x<.5?'L':'R');
+    const room=s=>s==='L'?tx-M-BW:cx-M-BW-tx;if(room(side)<minA)side=side==='L'?'R':'L';
+    const bx=Math.round(side==='L'?Math.max(M,tx-gap-BW):Math.min(cx-M-BW,tx+gap));
+    return{rep:m.rep,side,bx,by:Math.round(Math.min(cy-BH-M,Math.max(M,ty-BH/2))),BW,BH,tx,ty}});
+  ['L','R'].forEach(s=>{const c=L.filter(m=>m.side===s).sort((a,b)=>a.ty-b.ty);let y=M;c.forEach(m=>{m.by=Math.max(m.by,y);y=m.by+BH+40000});let z=cy-M;c.reverse().forEach(m=>{m.by=Math.round(Math.min(m.by,z-BH));z=m.by-40000})});
+  L.forEach(m=>{m.sx=m.side==='L'?m.bx+m.BW:m.bx;m.sy=m.by+Math.round(m.BH/2)});return L}
 /* Image aplatie (photo + flèches + rectangles Rep) en JPEG : largeur 900–2400 px, hauteur ≤ 10 × largeur */
 async function figJpeg(f){
   const img=await new Promise((ok,ko)=>{const u=URL.createObjectURL(new Blob([f.bytes],{type:'image/jpeg'})),im=new Image();im.onload=()=>{URL.revokeObjectURL(u);ok(im)};im.onerror=()=>ko(new Error('photo illisible'));im.src=u});
@@ -353,7 +359,7 @@ async function figJpeg(f){
   if(H>10*W){H=10*W}
   if(H<1)H=1;
   const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
-  g.fillStyle='#fff';g.fillRect(0,0,W,H);g.drawImage(img,0,0,W,H);
+  const LB=f.no?Math.round(330000*s):0;c.height=H+LB;g.fillStyle='#fff';g.fillRect(0,0,W,H+LB);g.drawImage(img,0,0,W,H);
   figLayout(f).forEach(m=>{
     const sx=m.sx*s,sy=m.sy*s,tx=m.tx*s,ty=m.ty*s,lw=Math.max(2,15875*s);
     g.strokeStyle='#ff0000';g.fillStyle='#ff0000';g.lineWidth=lw;g.lineCap='butt';
@@ -364,8 +370,9 @@ async function figJpeg(f){
     g.fillStyle='#fff';g.fillRect(x,y,w,h);g.strokeStyle='#000';g.lineWidth=Math.max(2,28575*s);g.strokeRect(x,y,w,h);
     g.fillStyle='#000';g.font='bold '+Math.round(127000*s)+'px Arial';g.textAlign='center';g.textBaseline='middle';g.fillText(String(m.rep),x+w/2,y+h/2);
   });
+  if(f.no){const w=620000*s,h=270000*s,x=(W-w)/2,y=H+30000*s;g.fillStyle='#fff';g.fillRect(x,y,w,h);g.strokeStyle='#000';g.lineWidth=Math.max(2,28575*s);g.strokeRect(x,y,w,h);g.fillStyle='#000';g.font='bold '+Math.round(127000*s)+'px Arial';g.textAlign='center';g.textBaseline='middle';g.fillText('Fig'+f.no,W/2,y+h/2)}
   const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.92));
-  return{bytes:new Uint8Array(await b.arrayBuffer()),w:W,h:H}}
+  return{bytes:new Uint8Array(await b.arrayBuffer()),w:W,h:c.height,canvas:c}}
 function addJpg(gl){const o=S.out;if(!o||!o.jpegs||!o.jpegs.length)return;
   o.jpegs.forEach(j=>{const b=document.createElement('button');b.className='s';b.style.margin='8px 6px 0 0';b.textContent='Télécharger l’image JPEG ('+j.name+' · '+j.w+'×'+j.h+' px)';
     b.onclick=async()=>{try{const dl=window.claude&&await claude.use('downloads');if(!dl)throw 0;await dl.save({filename:j.name,data:j.bytes})}catch(e){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([j.bytes],{type:'image/jpeg'}));a.download=j.name;a.click()}};
@@ -390,36 +397,40 @@ async function genXlsm(JSZip,buf,o){const z=await JSZip.loadAsync(buf),log=[],jp
     if(z.file('xl/calcChain.xml')){z.remove('xl/calcChain.xml');touched.add('xl/calcChain.xml');let r2=await rd('xl/_rels/workbook.xml.rels');z.file('xl/_rels/workbook.xml.rels',r2.replace(/<Relationship\b[^>]*calcChain[^>]*\/>/,''));touched.add('xl/_rels/workbook.xml.rels');let ct=await rd('[Content_Types].xml');z.file('[Content_Types].xml',ct.replace(/<Override\b[^>]*calcChain[^>]*\/>/,''));touched.add('[Content_Types].xml')}
     let w=await rd('xl/workbook.xml');z.file('xl/workbook.xml',w.replace(/<calcPr\b([^>]*?)(\/?)>/,(m,a,sl)=>/fullCalcOnLoad/.test(a)?m:'<calcPr'+a+' fullCalcOnLoad="1"'+sl+'>'));touched.add('xl/workbook.xml');
     log.push('Références, fusions, listes et formules décalées ; recalcul complet à l’ouverture : vérifier durées et totaux dans Excel')}
-  if(o.figure){const drf=z.file(pT.replace('worksheets/','worksheets/_rels/')+'.rels'),dr=drf?await drf.async('string'):'',dm=/Target="\.\.\/drawings\/(drawing\d+\.xml)"/.exec(dr);
+  const figs=window.FIG?FIG.figures(o,log):(o.figure?[o.figure]:[]);let nextRow=0;
+  for(const fig of figs){T=await figEnsureDrawing(z,pT,T,touched);const drf=z.file(pT.replace('worksheets/','worksheets/_rels/')+'.rels'),dr=drf?await drf.async('string'):'',dm=/Target="\.\.\/drawings\/(drawing\d+\.xml)"/.exec(dr);
     if(dm){const dp='xl/drawings/'+dm[1],rp='xl/drawings/_rels/'+dm[1]+'.rels';let D=await rd(dp),R=await rd(rp);
       const names=Object.keys(z.files).filter(n=>/^xl\/media\/image\d+\./.test(n)).map(n=>+/image(\d+)\./.exec(n)[1]);const n=Math.max(0,...names)+1,mp='xl/media/image'+n+'.jpeg';
-      z.file(mp,o.figure.bytes);let CT=await rd('[Content_Types].xml');if(!/Extension="jpe?g"/i.test(CT)){CT=CT.replace(/(<Types[^>]*>)/,'$1<Default Extension="jpeg" ContentType="image/jpeg"/>');z.file('[Content_Types].xml',CT);touched.add('[Content_Types].xml')}touched.add(dp);touched.add(rp);const ids=[...R.matchAll(/Id="rId(\d+)"/g)].map(m=>+m[1]),rid='rId'+(Math.max(0,...ids)+1);
+      z.file(mp,fig.bytes);let CT=await rd('[Content_Types].xml');if(!/Extension="jpe?g"/i.test(CT)){CT=CT.replace(/(<Types[^>]*>)/,'$1<Default Extension="jpeg" ContentType="image/jpeg"/>');z.file('[Content_Types].xml',CT);touched.add('[Content_Types].xml')}touched.add(dp);touched.add(rp);const ids=[...R.matchAll(/Id="rId(\d+)"/g)].map(m=>+m[1]),rid='rId'+(Math.max(0,...ids)+1);
       R=R.replace('</Relationships>','<Relationship Id="'+rid+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image'+n+'.jpeg"/></Relationships>');
       let last=0;for(const a of D.matchAll(/<xdr:twoCellAnchor[\s\S]*?<\/xdr:twoCellAnchor>/g)){const f=/<xdr:from><xdr:col>(\d+)<\/xdr:col>/.exec(a[0]),t=/<xdr:to><xdr:col>\d+<\/xdr:col><xdr:colOff>-?\d+<\/xdr:colOff><xdr:row>(\d+)<\/xdr:row>/.exec(a[0]);if(f&&t&&+f[1]<=27)last=Math.max(last,+t[1])}
-      const mid=Math.max(100,...[...D.matchAll(/<xdr:cNvPr id="(\d+)"/g)].map(m=>+m[1]))+1,cx=o.figure.cx,cy=o.figure.cy;
+      for(const a of D.matchAll(/<xdr:oneCellAnchor[\s\S]*?<\/xdr:oneCellAnchor>/g)){const f=/<xdr:from><xdr:col>(\d+)<\/xdr:col>[\s\S]*?<xdr:row>(\d+)<\/xdr:row>/.exec(a[0]),e=/<xdr:ext cx="\d+" cy="(\d+)"/.exec(a[0]);if(f&&e&&+f[1]<=27)last=Math.max(last,+f[2]+Math.ceil(+e[1]/190500))}
+      last=Math.max(last,nextRow);const mid=Math.max(100,...[...D.matchAll(/<xdr:cNvPr id="(\d+)"/g)].map(m=>+m[1]))+1,cx=fig.cx,cy=fig.cy;
       const BW=319219,BH=323530;let sh='',k=1;
-      figLayout(o.figure).forEach(m=>{const {bx,by,sx,sy,tx,ty}=m;
+      figLayout(fig).forEach(m=>{const {bx,by,sx,sy,tx,ty}=m;
         const x0=Math.min(sx,tx),y0=Math.min(sy,ty),w=Math.abs(tx-sx),h=Math.abs(ty-sy);
-        sh+='<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="'+(mid+k++)+'" name="Line '+m.rep+'"/><xdr:cNvSpPr><a:spLocks noChangeShapeType="1"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr bwMode="auto"><a:xfrm'+(sx>tx?' flipH="1"':'')+(sy>ty?' flipV="1"':'')+'><a:off x="'+Math.round(x0)+'" y="'+Math.round(y0)+'"/><a:ext cx="'+Math.round(w)+'" cy="'+Math.round(h)+'"/></a:xfrm><a:prstGeom prst="line"><a:avLst/></a:prstGeom><a:ln w="15875"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:headEnd/><a:tailEnd type="triangle" w="med" len="med"/></a:ln></xdr:spPr></xdr:sp>'
-        +'<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="'+(mid+k++)+'" name="Repere '+m.rep+'"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr><xdr:spPr bwMode="auto"><a:xfrm><a:off x="'+bx+'" y="'+by+'"/><a:ext cx="'+BW+'" cy="'+BH+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln w="28575"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:miter lim="800000"/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr" upright="1"/><a:lstStyle/><a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="fr-FR" sz="1000" b="1"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="Arial"/><a:cs typeface="Arial"/></a:rPr><a:t>'+m.rep+'</a:t></a:r></a:p></xdr:txBody></xdr:sp>'});
+        const rid0=mid+k++,lid=mid+k++;
+        sh+='<xdr:cxnSp macro=""><xdr:nvCxnSpPr><xdr:cNvPr id="'+lid+'" name="Fleche Rep'+m.rep+'"/><xdr:cNvCxnSpPr><a:stCxn id="'+rid0+'" idx="'+(m.side==='L'?3:1)+'"/></xdr:cNvCxnSpPr></xdr:nvCxnSpPr><xdr:spPr bwMode="auto"><a:xfrm'+(sx>tx?' flipH="1"':'')+(sy>ty?' flipV="1"':'')+'><a:off x="'+Math.round(x0)+'" y="'+Math.round(y0)+'"/><a:ext cx="'+Math.round(w)+'" cy="'+Math.round(h)+'"/></a:xfrm><a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom><a:ln w="15875"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:headEnd/><a:tailEnd type="triangle" w="med" len="med"/></a:ln></xdr:spPr></xdr:cxnSp>'
+        +'<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="'+rid0+'" name="Repere '+m.rep+'"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr><xdr:spPr bwMode="auto"><a:xfrm><a:off x="'+bx+'" y="'+by+'"/><a:ext cx="'+BW+'" cy="'+BH+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln w="28575"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:miter lim="800000"/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr" upright="1"/><a:lstStyle/><a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="fr-FR" sz="1000" b="1"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="Arial"/><a:cs typeface="Arial"/></a:rPr><a:t>'+m.rep+'</a:t></a:r></a:p></xdr:txBody></xdr:sp>'});
       const pic='<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="'+(mid+k++)+'" name="Photo armoire"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="'+rid+'"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>';
       /* groupe = photo + flèches + rectangles Rep (le numéro de figure reste HORS du groupe) */
-      const anc='<xdr:oneCellAnchor><xdr:from><xdr:col>8</xdr:col><xdr:colOff>256310</xdr:colOff><xdr:row>'+(last+1)+'</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="'+cx+'" cy="'+cy+'"/><xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="'+mid+'" name="Groupe Fig'+o.figure.no+' (image, fleches, reperes)"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/><a:chOff x="0" y="0"/><a:chExt cx="'+cx+'" cy="'+cy+'"/></a:xfrm></xdr:grpSpPr>'+pic+sh+'</xdr:grpSp><xdr:clientData/></xdr:oneCellAnchor>';
+      const anc='<xdr:oneCellAnchor><xdr:from><xdr:col>8</xdr:col><xdr:colOff>256310</xdr:colOff><xdr:row>'+(last+1)+'</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="'+cx+'" cy="'+cy+'"/><xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="'+mid+'" name="Groupe Fig'+fig.no+' (image, fleches, reperes)"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/><a:chOff x="0" y="0"/><a:chExt cx="'+cx+'" cy="'+cy+'"/></a:xfrm></xdr:grpSpPr>'+pic+sh+'</xdr:grpSp><xdr:clientData/></xdr:oneCellAnchor>';
       /* numéro de figure : zone de texte séparée, placée sous le groupe */
       const dRow=(()=>{const m=/<sheetFormatPr[^>]*defaultRowHeight="([\d.]+)"/.exec(T);return m?+m[1]:15})(),rowH=r1=>{const m=new RegExp('<row r="'+r1+'"[^>]*?\\sht="([\\d.]+)"').exec(T);return (m?+m[1]:dRow)*12700};
       let r0=last+1,yAcc=0,hh=rowH(r0+1);while(yAcc+hh<cy&&r0<last+400){yAcc+=hh;r0++;hh=rowH(r0+1)}
       const LH=230000,lOff=Math.max(0,Math.min(Math.round(cy-yAcc)+15000,Math.round(hh)-1));
-      const lab='<xdr:oneCellAnchor><xdr:from><xdr:col>8</xdr:col><xdr:colOff>256310</xdr:colOff><xdr:row>'+r0+'</xdr:row><xdr:rowOff>'+lOff+'</xdr:rowOff></xdr:from><xdr:ext cx="'+cx+'" cy="'+LH+'"/><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="'+(mid+k++)+'" name="Numero Fig'+o.figure.no+'"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr><xdr:spPr bwMode="auto"><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+LH+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="overflow" wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t" upright="1"/><a:lstStyle/><a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="fr-FR" sz="1000" b="1"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="Arial"/><a:cs typeface="Arial"/></a:rPr><a:t>Fig'+o.figure.no+'</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:oneCellAnchor>';
+      const LW=620000,pos=figCol(T,8,256310+Math.max(0,Math.round((cx-LW)/2)));nextRow=r0+3;
+      const lab='<xdr:oneCellAnchor><xdr:from><xdr:col>'+pos.col+'</xdr:col><xdr:colOff>'+pos.off+'</xdr:colOff><xdr:row>'+r0+'</xdr:row><xdr:rowOff>'+lOff+'</xdr:rowOff></xdr:from><xdr:ext cx="'+LW+'" cy="270000"/><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="'+(mid+k++)+'" name="Numero Fig'+fig.no+'"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr><xdr:spPr bwMode="auto"><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+LW+'" cy="270000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln w="28575"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:miter lim="800000"/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="overflow" wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="fr-FR" sz="1000" b="1"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="Arial"/><a:cs typeface="Arial"/></a:rPr><a:t>Fig'+fig.no+'</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:oneCellAnchor>';
       /* export JPEG de l’ensemble (photo + flèches + repères), embarqué dans le même fichier et proposé au téléchargement */
       let jpAnc='';
-      if(typeof document!=='undefined'){try{const jp=await figJpeg(o.figure);
-        let ss='';try{ss=await rd('xl/sharedStrings.xml')}catch(e){}const dm2=/DMC-[A-Za-z0-9-]+/i.exec(ss+T),dmc=(dm2?dm2[0]:'FTM').replace(/-+$/,'').replace(/[^A-Za-z0-9_-]/g,'_'),jn=dmc+'_Fig'+o.figure.no+'.jpeg',mp2='xl/media/'+jn;
+      if(typeof document!=='undefined'){try{const jp=await figJpeg(fig);
+        let ss='';try{ss=await rd('xl/sharedStrings.xml')}catch(e){}const dm2=/DMC-[A-Za-z0-9-]+/i.exec(ss+T),dmc=(dm2?dm2[0]:'FTM').replace(/-+$/,'').replace(/[^A-Za-z0-9_-]/g,'_'),jn=dmc+'_Fig'+fig.no+'.jpeg',mp2='xl/media/'+jn;
         z.file(mp2,jp.bytes);const ids2=[...R.matchAll(/Id="rId(\d+)"/g)].map(m=>+m[1]),rid2='rId'+(Math.max(0,...ids2)+1);
         R=R.replace('</Relationships>','<Relationship Id="'+rid2+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/'+jn+'"/></Relationships>');
-        jpAnc='<xdr:oneCellAnchor><xdr:from><xdr:col>8</xdr:col><xdr:colOff>256310</xdr:colOff><xdr:row>'+(last+1)+'</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="'+cx+'" cy="'+cy+'"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="'+(mid+k++)+'" name="JPEG '+jn+'" descr="Image JPEG '+jp.w+'x'+jp.h+' px de la Fig'+o.figure.no+' (photo + fleches + reperes)" hidden="1"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="'+rid2+'"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>';
+        jpAnc='<xdr:oneCellAnchor><xdr:from><xdr:col>8</xdr:col><xdr:colOff>256310</xdr:colOff><xdr:row>'+(last+1)+'</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="'+cx+'" cy="'+cy+'"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="'+(mid+k++)+'" name="JPEG '+jn+'" descr="Image JPEG '+jp.w+'x'+jp.h+' px de la Fig'+fig.no+' (photo + fleches + reperes)" hidden="1"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="'+rid2+'"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>';
         jpegOut.push({name:jn,bytes:jp.bytes,w:jp.w,h:jp.h});log.push('Image JPEG '+jn+' ('+jp.w+'×'+jp.h+' px) enregistrée dans le fichier (image masquée « JPEG … ») et proposée au téléchargement')}
       catch(e){log.push('⚠ Export JPEG impossible : '+(e.message||e))}}
-      D=D.replace('</xdr:wsDr>',anc+lab+jpAnc+'</xdr:wsDr>');z.file(dp,D);z.file(rp,R);log.push('Figure '+o.figure.no+' ajoutée (ligne '+(last+2)+', colonne I) : groupe image+flèches+repères, numéro « Fig'+o.figure.no+' » séparé sous le groupe')}}
+      D=D.replace('</xdr:wsDr>',anc+lab+jpAnc+'</xdr:wsDr>');z.file(dp,D);z.file(rp,R);log.push('Figure '+fig.no+' ajoutée (ligne '+(last+2)+', colonne I) : groupe image+flèches+repères, numéro « Fig'+fig.no+' » séparé sous le groupe')}}
   z.file(pT,T);
   if(pS&&o.rev){let S=await rd(pS),done=false;for(let r=13;r<=26&&!done;r++){const m=new RegExp('<c r="A'+r+'"[^>]*?(?:/>|>([\\s\\S]*?)</c>)').exec(S);
       if(m&&!(m[1]&&/<v>|<is>/.test(m[1]))){for(const [c,v] of [['A',o.rev.idx],['C',xSerial(o.rev.date)],['F',o.rev.name],['J',o.rev.desc],['P',o.rev.pages]]){const x=xSet(S,c+r,v);if(x)S=x}
@@ -559,9 +570,8 @@ async function makeFile(gl){if(window.EXIST&&EXIST.active()&&!S.exStd)return awa
  const r=await genXlsm(JSZip,S.buf,{edits,figure,ops:S.ops.map(p=>({row:p.row,no:p.no})),rev:{idx:rev,date:new Date(),name:nm,signName:nm,desc:'Modification de la mise en sécurité : consignation électrique ciblée (disjoncteur '+st.it.map(x=>x.f.label).join(', ')+').',pages:'Tâche de maintenance'}});
  if(!figure)r.log.push('Pas de figure ajoutée (aucune photo repérée) : à insérer manuellement.');
  const fn0=S.fname.replace(/_\d{3}(-\d{2}|[A-Z])(\.xlsm)$/i,'_'+rev+'$2'),fn=fn0===S.fname?S.fname.replace(/(\.xls[mx])$/i,'_'+rev+'$1'):fn0;gl.textContent=r.log.join('\n')+'\nFichier : '+fn;
- S.out={fn:fn,data:r.bytes,jpegs:r.jpegs||[]};setTimeout(()=>addJpg(gl),0);
- const b=document.createElement('button');b.textContent='Télécharger la FTM ('+fn+')';b.style.margin='8px 0 0';gl.appendChild(document.createElement('br'));gl.appendChild(b);
- b.onclick=async()=>{try{const dl=window.claude&&await claude.use('downloads');if(!dl)throw 0;await dl.save({filename:S.out.fn,data:S.out.data})}catch(e){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([S.out.data],{type:'application/vnd.ms-excel.sheet.macroEnabled.12'}));a.download=S.out.fn;a.textContent=' Lien de secours';gl.appendChild(a)}}}
+ S.out={fn:fn,data:r.bytes,jpegs:r.jpegs||[]};
+ FIG.button(gl,fn,r.bytes,r.jpegs||[])}
 $('#go').onclick=async()=>{const fl=$('#f').files[0];if(!fl)return alert('Choisissez une FTM.');
  S.buf=await fl.arrayBuffer();S.fname=fl.name;const wb=XLSX.read(S.buf,{type:'array'});const sh=wb.Sheets;S.g=(s,a)=>{const c=sh[s]&&sh[s][a];return c?String(c.v).trim():''};
  const F=parseFTM(null,sh);const vs=[];const V=sh["Liste des verbes d'action"];if(V)for(const k in V)if(/^[A-D]\d+$/.test(k)&&typeof V[k].v==='string'&&/^[A-Za-zÀ-ÿ’' ]{3,25}$/.test(V[k].v))vs.push(V[k].v.trim());
@@ -1752,9 +1762,8 @@ async function make(gl){const st=STATE;if(!st||!st.usable){gl.textContent='Aucun
   r.log.push('Tâche induite de la consignation retirée avec l’étape : vérifier le temps d’intervention (Récapitulatif) selon la LCC.');
   if(P.extras.length&&!figure)r.log.push('CC ajoutés sans figure automatique : repère à placer sur la figure à la main.');
   const fn0=S.fname.replace(/_\d{3}(-\d{2}|[A-Z])(\.xlsm)$/i,'_'+rev+'$2'),fn=fn0===S.fname?S.fname.replace(/(\.xls[mx])$/i,'_'+rev+'$1'):fn0;
-  gl.textContent=r.log.join('\n')+'\nFichier : '+fn;S.out={fn:fn,data:r.bytes,jpegs:r.jpegs||[]};setTimeout(()=>addJpg(gl),0);
-  const b=document.createElement('button');b.textContent='Télécharger la FTM ('+fn+')';b.style.margin='8px 0 0';gl.appendChild(document.createElement('br'));gl.appendChild(b);
-  b.onclick=async()=>{try{const dl=window.claude&&await claude.use('downloads');if(!dl)throw 0;await dl.save({filename:S.out.fn,data:S.out.data})}catch(e){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([S.out.data],{type:'application/vnd.ms-excel.sheet.macroEnabled.12'}));a.download=S.out.fn;a.textContent=' Lien de secours';gl.appendChild(a)}}}
+  gl.textContent=r.log.join('\n')+'\nFichier : '+fn;S.out={fn:fn,data:r.bytes,jpegs:r.jpegs||[]};
+  FIG.button(gl,fn,r.bytes,r.jpegs||[])}
 /* ---------- 7. affichage ---------- */
 let STATE=null,KEY='';
 const pc=x=>Math.round(x*100)+' %';
@@ -2073,15 +2082,15 @@ card.innerHTML='<div class="hero" id="v9drop"><h2 style="margin:0 0 6px">Dépose
 $('#v9wr').oninput=e=>{$('#wr').value=e.target.value};
 $('#st').textContent=($('#st').textContent||'')+' · v13';
 async function loadInput(buf,name){const dt=new DataTransfer();dt.items.add(new File([buf],name));$('#f').files=dt.files;V.last=null;$('#go').click()}
-async function openAny(f){if(!f)return;V.Z=null;$('#v9pick').hidden=true;
+async function openAny(f){if(!f)return;V.Z=null;FIG.reset(f.name);$('#v9pick').hidden=true;
   if(!/\.zip$/i.test(f.name)){await loadInput(await f.arrayBuffer(),f.name);return}
   try{V.Z=await JSZip.loadAsync(await f.arrayBuffer())}catch(e){$('#v9out').innerHTML='<div class="err">ZIP illisible : '+esc(e.message||e)+'</div>';return}
   const l=Object.keys(V.Z.files).filter(n=>/\.xls[xm]$/i.test(n)&&!V.Z.files[n].dir&&!/(^|\/)(~\$|__MACOSX)/.test(n));
-  if(!l.length){$('#v9out').innerHTML='<div class="err">Aucune FTM .xlsm/.xlsx dans le ZIP.</div>';return}
+  FIG.Z=V.Z;if(!l.length){$('#v9out').innerHTML='<div class="err">Aucune FTM .xlsm/.xlsx dans le ZIP.</div>';return}
   $('#v9sel').innerHTML=(l.length>1?'<option value="">— choisir la FTM exacte dans le ZIP ('+l.length+' fichiers) —</option>':'')+l.map(n=>'<option value="'+esc(n)+'">'+esc(n)+'</option>').join('');$('#v9pick').hidden=false;
-  const go=async()=>{if(!$('#v9sel').value)return;V.zpath=$('#v9sel').value;await loadInput(await V.Z.file(V.zpath).async('arraybuffer'),V.zpath.split('/').pop())};$('#v9sel').onchange=go;if(l.length===1)await go()}
+  const go=async()=>{if(!$('#v9sel').value)return;V.zpath=FIG.zpath=$('#v9sel').value;await loadInput(await V.Z.file(V.zpath).async('arraybuffer'),V.zpath.split('/').pop())};$('#v9sel').onchange=go;if(l.length===1)await go()}
 $('#v9z').onchange=e=>openAny(e.target.files[0]);
-$('#f').addEventListener('change',e=>{const f=e.target.files&&e.target.files[0];if(f&&/\.zip$/i.test(f.name)){e.stopImmediatePropagation();openAny(f)}},true);
+$('#f').addEventListener('change',e=>{const f=e.target.files&&e.target.files[0];if(f&&/\.zip$/i.test(f.name)){e.stopImmediatePropagation();openAny(f)}else if(f){V.Z=null;FIG.reset(f.name)}},true);
 {const dz=$('#v9drop');dz.ondragover=e=>{e.preventDefault()};dz.ondrop=e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)openAny(f)}}
 setInterval(()=>{if(!V.busy&&S.buf&&S.ops&&Array.isArray(S.lccm)&&V.last!==S.buf){V.last=S.buf;try{run()}catch(e){$('#v9out').innerHTML='<div class="err">Erreur de vérification : '+esc(e.message||e)+'</div>'}}},700);
 
@@ -2159,8 +2168,8 @@ function render(){const out=$('#v9out'),IT=V.items,rules=V.rules||[],O=overview(
   h+='<div class="sec"><details><summary>Déjà conformes ('+(ok.length+cOk)+')</summary>'+ok.map(i=>'<div class="it"><div>'+esc(i.f)+'</div><div>'+esc(i.cur)+(i.note?' <small>'+esc(i.note)+'</small>':'')+'</div><div class="ok">✔</div></div>').join('')+'<div class="mut" style="font-size:13px">Corps_Metier : '+cOk+' ligne(s) conforme(s) sur '+rules.length+'. Règle : vide en section 1, vide avec un DMC, vide si sous-tâches, rempli sur la dernière sous-tâche.</div></details>'
   +'<details><summary>Armoires et repères</summary><div id="v9fig"></div></details>'
   +'<details><summary>Ce que le système a appris</summary><div class="mut" style="font-size:13px">'+nFacts()+' faits en mémoire · '+(LED.__runs||0)+' vérification(s) · '+(LED.__fix||0)+' erreur(s) de mémoire corrigée(s).'+((LED.__j||[]).slice(-5).map(j=>'<br>'+esc(j.d)+' : '+esc(j.k)+' « '+esc(j.old)+' » → « '+esc(j.now)+' »').join(''))+'</div></details></div>'
-  +'<div style="margin:6px 0 16px">'+(window.EXIST&&EXIST.active()?'<label style="display:flex;gap:8px;align-items:center;margin-bottom:8px;color:var(--tx)"><input type="checkbox" id="v9cc" checked style="width:auto"> Réécrire aussi la mise en sécurité avec les CC ciblés (méthode v8, remplace la consignation globale)</label>':'')+'<button class="big" id="v9app">Générer la FTM corrigée</button> <span id="v9msg" class="mut"></span></div>';
-  out.innerHTML=h;drawFigs();
+  +'<div style="margin:6px 0 16px">'+(window.EXIST&&EXIST.active()?'<label style="display:flex;gap:8px;align-items:center;margin-bottom:8px;color:var(--tx)"><input type="checkbox" id="v9cc" checked style="width:auto"> Réécrire aussi la mise en sécurité avec les CC ciblés (méthode v8, remplace la consignation globale)</label>':'')+'<div id="v15fig"></div><button class="big" id="v9app">Générer la FTM corrigée</button> <span id="v9msg" class="mut"></span></div>';
+  out.innerHTML=h;drawFigs();FIG.sig='';FIG.mount();
   const k=$('#v9keep'),r=$('#v9rep');if(k){k.onclick=()=>out.querySelectorAll('input[value=keep]').forEach(x=>x.checked=true);r.onclick=()=>out.querySelectorAll('input[value=rep]').forEach(x=>x.checked=true)}
   $('#v9app').onclick=apply}
 const seg=id=>'<div class="seg"><label><input type="radio" name="d_'+id+'" value="keep" checked><span>Garder</span></label><label><input type="radio" name="d_'+id+'" value="rep"><span>Remplacer</span></label></div>';
@@ -2173,14 +2182,16 @@ async function apply0(){const msg=$('#v9msg');msg.innerHTML='<br>Génération…
   try{const r=await patchFtm(JSZip,S.buf,ed,nm()),ko=r.log.filter(l=>l.err);
     /* relecture des cellules écrites */
     const w2=XLSX.read(r.data,{type:'array'});let nOk=0,nBad=[];r.log.filter(l=>!l.err).forEach(l=>{const c=w2.Sheets[l.e.sheet]&&w2.Sheets[l.e.sheet][l.e.addr],v=c&&c.v!==undefined?String(c.v).trim():'';(nz(v)===nz(String(l.e.val))?nOk++:nBad.push(l.e.addr))});
-    let data=r.data,fn=S.fname,note='';
+    let data=r.data,fn=S.fname,note='',jps=[];FIG.done=null;
     if(($('#v9cc')||{}).checked&&window.EXIST&&EXIST.active()){const keep=S.buf;S.buf=r.data.buffer.slice(r.data.byteOffset,r.data.byteOffset+r.data.byteLength);S.out=null;
       try{await EXIST.make(document.createElement('div'))}finally{S.buf=keep}
-      if(S.out&&S.out.data){const z=await JSZip.loadAsync(S.out.data);await setAuthor(z,nm());data=await z.generateAsync({type:'uint8array',compression:'DEFLATE'});fn=S.out.fn;note=' · mise en sécurité réécrite avec les CC ciblés, révision ajoutée'}else note=' · réécriture des CC non effectuée (rien à modifier)'}
+      if(S.out&&S.out.data){const z=await JSZip.loadAsync(S.out.data);await setAuthor(z,nm());data=await z.generateAsync({type:'uint8array',compression:'DEFLATE'});fn=S.out.fn;jps=S.out.jpegs||[];note=' · mise en sécurité réécrite avec les CC ciblés, révision ajoutée'}else note=' · réécriture des CC non effectuée (rien à modifier)'}
     if(!(window.EXIST&&EXIST.active())){if(S.dosSel&&S.dosSel.size){const keep=S.buf,names=[...S.dosSel].map(t=>(D.dev[t]||[t])[0]).join(', ');S.buf=r.data.buffer.slice(r.data.byteOffset,r.data.byteOffset+r.data.byteLength);S.out=null;
       try{await makeFile(document.createElement('div'))}catch(e){note+=' · erreur CC : '+(e.message||e)}finally{S.buf=keep}
-      if(S.out&&S.out.data){const z=await JSZip.loadAsync(S.out.data);await setAuthor(z,nm());data=await z.generateAsync({type:'uint8array',compression:'DEFLATE'});fn=S.out.fn;note+=' · mise en sécurité réécrite avec les CC choisis ('+names+'), révision ajoutée'}else note+=' · mise en sécurité non réécrite (aucune étape « Consigner » trouvée)'}
+      if(S.out&&S.out.data){const z=await JSZip.loadAsync(S.out.data);await setAuthor(z,nm());data=await z.generateAsync({type:'uint8array',compression:'DEFLATE'});fn=S.out.fn;jps=S.out.jpegs||[];note+=' · mise en sécurité réécrite avec les CC choisis ('+names+'), révision ajoutée'}else note+=' · mise en sécurité non réécrite (aucune étape « Consigner » trouvée)'}
       else note+=' · aucun CC sélectionné : mise en sécurité inchangée'}
+    if(!jps.length){const g=await FIG.fallback(data);if(g){data=g.data;jps=g.jpegs}}
+    if(FIG.warn)note+=' · '+FIG.warn;
     /* v10 · passe finale unique : relit le fichier produit (lignes CC ajoutées comprises) et remplit seulement les Corps de métier vides */
     try{const keepB=S.buf,keepF=S.fname,ab=data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength);
       const dt=new DataTransfer();dt.items.add(new File([ab],fn));$('#f').files=dt.files;$('#go').click();
@@ -2198,10 +2209,8 @@ async function apply0(){const msg=$('#v9msg');msg.innerHTML='<br>Génération…
     const ext=(fn.match(/\.(xlsm|xlsx)$/i)||['','xlsm'])[1].toLowerCase(),mime=ext==='xlsm'?'application/vnd.ms-excel.sheet.macroEnabled.12':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     const dl=(d,n,t)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([d],{type:t}));a.download=n;a.textContent='⬇ '+n;a.style.cssText='display:inline-block;margin:6px 14px 0 0;font-weight:600';msg.appendChild(a)};
     msg.innerHTML='<br><b>Contrôles :</b> '+'rédaction : '+(S.lint||[]).filter(x=>x.sev==='err').length+' erreur(s) du guide restante(s) · cellules relues : '+nOk+'/'+(nOk+nBad.length)+' cellules relues conformes'+(nBad.length?' <span class="err">(écart : '+esc(nBad.join(', '))+')</span>':'')+' · formules : '+(others.length?'<span class="err">'+others.length+' feuille(s) modifiée(s) — NE PAS UTILISER, signalez-le</span>':'<span class="ok">intactes dans toutes les feuilles hors « Tâche »</span> ('+tot+' au total avant)')+(diff.includes(pT)&&!(note.includes('mise en sécurité'))?' <span class="err">· feuille Tâche : nombre de formules changé</span>':'')+' · auteur « '+esc(nm())+' »'+esc(note)+(ko.length?' · ignorées : '+ko.map(l=>esc(l.e.addr+' ('+l.err+')')).join(', '):'')+'<br>';
-    dl(data,fn,mime);
-    const Z=new JSZip();Z.file('ancien/'+S.fname,S.buf);Z.file('nouveau/'+fn,data);
-    if(V.Z)for(const n in V.Z.files){if(V.Z.files[n].dir||n===V.zpath)continue;Z.file(n,await V.Z.files[n].async('uint8array'))}
-    dl(await Z.generateAsync({type:'uint8array',compression:'DEFLATE'}),fn.replace(/\.(xlsm|xlsx)$/i,'')+'_ancien+nouveau.zip','application/zip')}
+    const zp=await FIG.zip(S.buf,S.fname,fn,data,jps);dl(zp.data,zp.name,'application/zip');
+    msg.insertAdjacentHTML('beforeend','<div>'+esc(zp.info)+(jps.length?'':' <span class="err">Aucune image insérée : voir le bloc « Figure » ci-dessus.</span>')+'</div>')}
   catch(e){msg.innerHTML='<br><span class="err">Échec : '+esc(e.message||e)+'</span>'}}
 /* ---------- figures : rectangles rouges, Rep + Fig pour chaque CC ---------- */
 const NL=s=>nz(s).replace(/\s/g,''),NL2=s=>NL(s).replace(/[()\-]/g,'');
@@ -2288,7 +2297,7 @@ function juge(title,L,hyps,log){const sup=new Map(),W=wts();
   else{lvl='fam';lab='À VALIDER · aucun CC ne résiste à la critique'}}
  log.push(['Juge',lab+'. '+sel.length+' CC retenu(s) sur '+rows.length+' proposé(s).']);return{lvl,lab,rows,sel}}
 function pipeline(title){const log=[],L=lecteur(title);
-	log.push(['Lecteur','Action sur un(e) '+(L.type||'composant de type non reconnu')+(L.volts.length?', tension(s) '+L.volts.join(' / ')+' V':'')+(L.amps.length?', courant '+L.amps.join(' / ')+' A':'')+(L.dc?' (continu)':'')+(L.sys?', zone « '+L.sys+' »':'')+'.']);
+ log.push(['Lecteur','Action sur un(e) '+(L.type||'composant de type non reconnu')+(L.volts.length?', tension(s) '+L.volts.join(' / ')+' V':'')+(L.amps.length?', courant '+L.amps.join(' / ')+' A':'')+(L.dc?' (continu)':'')+(L.sys?', zone « '+L.sys+' »':'')+'.']);
  const hyps=identificateur(L,title);
  log.push(['Identificateur',hyps.length?'Hypothèses de composant : '+hyps.map(h=>h.name+' ('+Math.round(h.w*100)+' % ; '+h.ev.slice(1).join(', ')+')').join(' · '):'Aucun composant des schémas ne correspond à la tâche.']);
  hyps.forEach(traceur);
@@ -2326,5 +2335,67 @@ setInterval(()=>{const out=document.getElementById('v9out');if(!out||!out.firstC
 if(typeof dosTab==='function'){const _d=dosTab;window.dosTab=dosTab=function(p){return _d(p)}}
 window.__pipeline=pipeline;
 })();
+</script>
+<script>
+/* ===== v15 : figure (photo + repères) et archive LRGV ===== */
+function figCol(T,col,off){const w=c=>{for(const m of T.matchAll(/<col\b[^>]*>/g)){const mn=/min="(\d+)"/.exec(m[0]),mx=/max="(\d+)"/.exec(m[0]),wd=/width="([\d.]+)"/.exec(m[0]);if(mn&&mx&&wd&&c+1>=+mn[1]&&c+1<=+mx[1])return Math.round((+wd[1]*7+5)*9525)}const d=/defaultColWidth="([\d.]+)"/.exec(T);return Math.round(((d?+d[1]:8.43)*7+5)*9525)};
+  let n=0;while(off>=w(col)&&n++<200){off-=w(col);col++}return{col,off:Math.round(off)}}
+async function figEnsureDrawing(z,pT,T,touched){const rp=pT.replace('worksheets/','worksheets/_rels/')+'.rels';let rl=z.file(rp)?await z.file(rp).async('string'):'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
+  if(/Target="[^"]*drawings\/drawing\d+\.xml"/.test(rl))return T;
+  let n=1;while(z.file('xl/drawings/drawing'+n+'.xml'))n++;const dp='xl/drawings/drawing'+n+'.xml',id='rIdFig'+n,R='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  z.file(dp,'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"></xdr:wsDr>');
+  z.file('xl/drawings/_rels/drawing'+n+'.xml.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>');
+  z.file(rp,rl.replace('</Relationships>','<Relationship Id="'+id+'" Type="'+R+'/drawing" Target="../drawings/drawing'+n+'.xml"/></Relationships>'));
+  const ct=await z.file('[Content_Types].xml').async('string');z.file('[Content_Types].xml',ct.replace('</Types>','<Override PartName="/'+dp+'" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>'));
+  [dp,rp,'[Content_Types].xml'].forEach(p=>touched.add(p));
+  const tag='<drawing xmlns:r="'+R+'" r:id="'+id+'"/>',m=/<(legacyDrawing|legacyDrawingHF|picture|oleObjects|controls|webPublishItems|tableParts|extLst)\b|<\/worksheet>/.exec(T);return T.slice(0,m.index)+tag+T.slice(m.index)}
+
+window.FIG={Z:null,zpath:'',zname:'',photo:null,pos:{},insert:true,cur:0,sig:'',warn:'',done:null,
+ key:l=>NL(l).replace(/[()\-]/g,''),
+ reset(name){Object.assign(this,{Z:null,zpath:'',zname:name||'',photo:null,pos:{},insert:true,cur:0,sig:'',warn:'',done:null})},
+ labels(){let t=[...(S.dosSel||[])];if(!t.length)t=(S.prim||[]).map(f=>f.t);return t.filter(x=>D.dev[x]).map(x=>D.dev[x][0])},
+ /* photo importée, sinon la photo de la bibliothèque qui contient le plus de CC */
+ source(labels){if(this.photo)return this.photo;let best=null;for(const k in D.photos){const n=labels.filter(l=>D.photos[k].labels.some(x=>this.key(x[0])===this.key(l))).length;if(n&&(!best||n>best.n))best={k,n}}
+   if(!best)return null;const P=D.photos[best.k];return{id:best.k,desc:P.desc,w:P.w,h:P.h,bytes:Uint8Array.from(atob(P.jpg),c=>c.charCodeAt(0))}},
+ mark(src,label){const u=this.pos[src.id+'|'+this.key(label)];if(u&&u.x!==undefined)return u;const P=D.photos[src.id];if(!P)return null;
+   const c=P.labels.filter(x=>this.key(x[0])===this.key(label)).sort((a,b)=>(b[4]==='manuel'?2:1)*b[3]-(a[4]==='manuel'?2:1)*a[3])[0];return c?{x:c[1],y:c[2],side:u&&u.side}:null},
+ build(items,no,log){const src=this.source(items.map(i=>i.label));if(!src){this.warn='image non insérée : aucune photo ne contient ces CC, importez une photo et cliquez sur chaque CC';log&&log.push('⚠ '+this.warn);return null}
+   const marks=[],miss=[];items.forEach(it=>{const m=this.mark(src,it.label);if(m)marks.push({x:m.x,y:m.y,side:(this.pos[src.id+'|'+this.key(it.label)]||{}).side,rep:it.rep});else miss.push(it.label)});
+   if(miss.length){this.warn='CC non repéré(s) sur la photo : '+miss.join(', ');log&&log.push('⚠ '+this.warn)}
+   if(!marks.length)return null;let cx=3058900,cy=Math.round(cx*src.h/src.w);if(cy>3400000){cy=3400000;cx=Math.round(cy*src.w/src.h)}
+   return{bytes:src.bytes,cx,cy,no,marks}},
+ /* un repère par CC, d'après les phrases « disjoncteur X RepN(FigM) » réellement écrites */
+ figures(o,log){this.warn='';if(!this.insert)return[];const by=new Map();
+   for(const e of o.edits||[])for(const l of (e.lines&&e.lines.length?e.lines:[e])){const m=/disjoncteur\s+(.+?)\s+Rep(\d+)\s*\(Fig(\d+)\)/.exec(l.text||'');if(!m)continue;const g=by.get(+m[3])||by.set(+m[3],new Map()).get(+m[3]);g.set(this.key(m[1]),{label:m[1],rep:+m[2]})}
+   const out=[];for(const [no,g] of by){const f=this.build([...g.values()],no,log);if(f)out.push(f)}
+   if(!out.length&&o.figure)out.push(o.figure);if(out.length)this.done=true;return out},
+ async fallback(data){if(!this.insert||this.done)return null;const l=this.labels();if(!l.length)return null;
+   const f=this.build(l.map((label,i)=>({label,rep:(S.maxRep||0)+1+i})),(S.maxFig||0)+1);if(!f)return null;
+   const r=await genXlsm(JSZip,data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),{edits:[],figure:f});return{data:r.bytes,jpegs:r.jpegs||[]}},
+ lrgv(buf,name){const re=/LRGV[\s_\-]*\d{4,}/i,clean=x=>x.replace(/[\s_\-]/g,'').toUpperCase();
+   for(const n of [this.zname,this.zpath,name]){const m=re.exec(n||'');if(m)return{name:clean(m[0]),found:true}}
+   try{const wb=XLSX.read(buf,{type:'array'});for(const sn of wb.SheetNames)for(const a in wb.Sheets[sn]){const v=wb.Sheets[sn][a]&&wb.Sheets[sn][a].v,m=typeof v==='string'&&re.exec(v);if(m)return{name:clean(m[0]),found:true}}}catch(e){}
+   return{name:String(this.zname||name).replace(/\.(zip|xlsm|xlsx)$/i,''),found:false}},
+ async zip(oldBuf,oldName,fn,data,jpegs){const Z=new JSZip(),id=this.lrgv(oldBuf,oldName);Z.file(fn,data);(jpegs||[]).forEach(j=>Z.file(j.name,j.bytes));
+   Z.file('ancien/'+(this.zpath||oldName),oldBuf);if(this.Z)for(const n in this.Z.files){if(this.Z.files[n].dir||n===this.zpath)continue;Z.file('ancien/'+n,await this.Z.files[n].async('uint8array'))}
+   return{name:id.name+'.zip',data:await Z.generateAsync({type:'uint8array',compression:'DEFLATE'}),info:id.found?'Archive nommée d’après le code LRGV.':'Aucun code LRGV trouvé : l’archive porte le nom du fichier importé.'}},
+ button(gl,fn,data,jpegs){const oldBuf=S.buf,oldName=S.fname,b=document.createElement('button');b.textContent='Télécharger le ZIP (LRGV)';b.style.margin='8px 0 0';gl.appendChild(document.createElement('br'));gl.appendChild(b);
+   b.onclick=async()=>{const z=await this.zip(oldBuf,oldName,fn,data,jpegs);try{const dl=window.claude&&await claude.use('downloads');if(!dl)throw 0;await dl.save({filename:z.name,data:z.data})}catch(e){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([z.data],{type:'application/zip'}));a.download=z.name;a.textContent=' '+z.name;gl.appendChild(a);a.click()}}},
+ async mount(){const el=document.getElementById('v15fig');if(!el)return;const l=this.labels(),sig=l.join('|')+'#'+(this.photo?this.photo.id:'')+JSON.stringify(this.pos)+this.cur+this.insert;if(sig===this.sig&&el.firstChild)return;this.sig=sig;
+   const src=l.length?this.source(l):null,n0=(S.maxRep||0)+1;this.cur=Math.min(this.cur,Math.max(0,l.length-1));
+   el.innerHTML='<div class="sec"><h3>Figure à enregistrer dans la FTM</h3><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-ins style="width:auto"'+(this.insert?' checked':'')+'> Insérer cette image (décocher si la FTM la contient déjà)</label>'
+    +(l.length?l.map((x,i)=>{const m=src&&this.mark(src,x),sd=src&&(this.pos[src.id+'|'+this.key(x)]||{}).side||'';return'<div style="display:flex;gap:8px;align-items:center;margin:4px 0"><label style="flex:1"><input type="radio" name="figcur" value="'+i+'" style="width:auto"'+(i===this.cur?' checked':'')+'> '+esc(x)+(m?'':' <span class="warn">à placer</span>')+'</label><select data-side="'+i+'" style="width:auto"><option value="">Repère : auto</option><option value="L"'+(sd==='L'?' selected':'')+'>à gauche</option><option value="R"'+(sd==='R'?' selected':'')+'>à droite</option></select></div>'}).join(''):'<div class="warn">Aucun CC sélectionné.</div>')
+    +'<div class="mut" style="margin:6px 0">Choisissez un CC puis cliquez dessus sur la photo pour le placer ou corriger.</div><label>Autre photo de l’armoire</label><input type="file" accept="image/*" data-ph><div data-cv style="margin-top:8px"></div></div>';
+   el.querySelector('[data-ins]').onchange=e=>{this.insert=e.target.checked};
+   el.querySelectorAll('[name=figcur]').forEach(r=>r.onchange=()=>{this.cur=+r.value});
+   el.querySelectorAll('[data-side]').forEach(q=>q.onchange=()=>{if(!src)return;const k=src.id+'|'+this.key(l[+q.dataset.side]);this.pos[k]=Object.assign({},this.pos[k],{side:q.value});this.mount()});
+   el.querySelector('[data-ph]').onchange=async e=>{const f=e.target.files[0];if(!f)return;const im=new Image();im.src=URL.createObjectURL(f);await im.decode();const sc=Math.min(1,1600/im.width),c=document.createElement('canvas');c.width=Math.round(im.width*sc);c.height=Math.round(im.height*sc);c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+     const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.9));this.photo={id:'up'+Date.now(),desc:f.name,w:c.width,h:c.height,bytes:new Uint8Array(await b.arrayBuffer())};this.cur=0;this.mount()};
+   if(!src)return;const marks=[];l.forEach((x,i)=>{const m=this.mark(src,x);if(m)marks.push({x:m.x,y:m.y,side:(this.pos[src.id+'|'+this.key(x)]||{}).side,rep:n0+i})});
+   let cx=3058900,cy=Math.round(cx*src.h/src.w);if(cy>3400000){cy=3400000;cx=Math.round(cy*src.w/src.h)}
+   const jp=await figJpeg({bytes:src.bytes,cx,cy,no:(S.maxFig||0)+1,marks}),cv=jp.canvas;cv.style.cssText='max-width:min(100%,520px);border:1px solid var(--bd);cursor:crosshair';
+   cv.onclick=e=>{const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height*(cv.height/(cv.width*cy/cx));if(y>1||!l[this.cur])return;const k=src.id+'|'+this.key(l[this.cur]);this.pos[k]=Object.assign({},this.pos[k],{x,y});this.cur=Math.min(l.length-1,this.cur+1);this.mount()};
+   const box=el.querySelector('[data-cv]');if(box){box.innerHTML='';box.appendChild(cv)}}};
+setInterval(()=>FIG.mount(),900);
 </script>
 </body></html>
