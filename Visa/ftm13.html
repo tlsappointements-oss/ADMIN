@@ -26,7 +26,7 @@ code,pre,textarea.o{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:
 .note{border-left:3px solid var(--warn);padding:6px 10px;margin:8px 0;color:var(--mut);font-size:13px}
 #fa{white-space:pre-line}h2{font-size:16px;margin:2px 0 8px}h3{font-size:14px;margin:14px 0 6px}
 </style></head><body>
-<header><h1>FTM Analyst v9 <small id="st">chargement…</small></h1></header>
+<header><h1>FTM Analyst v18 <small id="st">chargement…</small></h1></header>
 <main>
 <div class="card"><div class="row">
 <div><label>FTM à analyser (.xlsm / .xlsx) — analyse automatique à l’import</label><input type="file" id="f" accept=".xlsm,.xlsx,.zip"></div>
@@ -456,7 +456,10 @@ async function genXlsm(JSZip,buf,o){const z=await JSZip.loadAsync(buf),log=[],jp
 if(typeof module!=='undefined')module.exports.genXlsm=genXlsm;
 
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const D=JSON.parse($('#d').textContent),E=Engine(D);let S={};
+const D=JSON.parse($('#d').textContent);
+/* v17 : CC du SPS K10 absents du graphe (source : Avelia_SPS_systemes_CC_diodes.xlsx), marqués « non tracés » */
+D.untraced={};const XCC={"23Q01": ["CC(ECL)CAB", "Coupe circuit éclairage cabine", "SYC", "2.3 LIG/02.A2", 33], "23Q02": ["CC(ECL-CVS1)M", "Coupe circuit Primaire CVS 1 éclairage Motrice", "SYP", "2.3 LIG/03.A4", 34], "23Q03": ["CC(ECL-CVS2)M", "Coupe circuit Primaire CVS 2 éclairage Motrice", "SYP", "2.3 LIG/03.A8", 34], "23Q04": ["CC(ECL-AMB)CAB", "Coupe circuit Lampe d'éclairage d'ambiance cabine", "SYP", "2.3 LIG/03.D2", 34], "23Q10": ["CC(ECL-UT)", "Coupe circuit d'alimentation de l'unité de traitement de gestion de l'éclairage", "LVC", "2.3 LIG/07.A10", 38], "23Q11": ["CC3(ECL-MIN)", "Coupe circuit 3 éclairage minimum (Réduit et Secours)", "LVC", "2.3 LIG/08.D4", 39], "23Q14": ["CC2(ECL-MIN)", "Coupe circuit 2 éclairage minimum (Réduit et Secours)", "LVC", "2.3 LIG/16.D6", 47], "23Q15": ["CC(ECL-CVS)RSG", "Coupe circuit du CVS d'éclairage (110V/24V) pour le côté supérieur gauche de la remorque (SVSG et PLTSG)", "LVC", "2.3 LIG/16.A6", 47], "23Q16": ["CC(ECL-CVS)RIG", "Coupe circuit du CVS d'éclairage (110V/24V) pour le côté inférieur gauche de la remorque (SVIG et PLTIG)", "LVC", "2.3 LIG/17.A8", 48], "23Q18": ["CC4(ECL-MIN)", "Coupe circuit 4 éclairage minimum (Réduit et Secours)", "LVC", "2.3 LIG/17.C8", 48], "23Q20": ["CC-Q1(ECL-SE)", "Coupe circuit du relais de commande Eclairage de secours", "LVC", "2.3 LIG/11.A5", 42], "23Q21": ["CC(ECL-RED)", "Coupe circuit de commande éclairage réduit", "LVC", "2.3 LIG/19.A9", 50], "23Q22": ["CC(LE-AMB)ESC", "Coupe circuit d'alimentation des éclairages d'ambiance de l'escalier", "LVC", "2.3 LIG/15.B11", 46], "23Q25": ["CC(SE-SIEGE)SVG", "Coupe circuit d'alimentation secours siège salle voyageur supérieure et inférieure gauche", "LVC", "2.3 LIG/22.B2", 53], "23Q35": ["CC(ECL)SEUIL", "Coupe circuit éclairage de seuil", "LVC", "2.3 LIG/18.B7", 49], "23Q36": ["CC(ECL-SE-T)REM", "Coupe Circuit d'alimentation de l'éclairage de secours temporisé en remorque (KT)", "LVC", "2.3 LIG/19.A5", 50], "23Q37": ["CC(ECL)REM", "Coupe Circuit de commande éclairageen remorque (KT)", "LVC", "2.3 LIG/07.A3", 38], "23Q38": ["CC(SE-SIEGE)SVD", "Coupe circuit d'alimentation secours siège salle voyageur supérieure et inférieure droite", "LVC", "2.3 LIG/21.B2", 52], "23Q45": ["CC(TEST-SIEGE)", "Coupe circuit d'alimentation de la fonction test siège", "LVC", "2.3 LIG/21.B4", 52], "25Q03": ["CC-REPT3(SIVE)", "Coupe circuit du commutateur Ethernet 3 du réseau SIVE", "LVC", "2.5 PAI/08.A6", 74], "25Q04": ["CC-AM1(SON)", "Coupe circuit Amplificateur 1 Sonorisation", "LVC", "2.5 PAI/18.A3", 84], "25Q14": ["CC2-SI(AL)", "Coupe circuit 2 de la ligne de train signal d'alarme voyageur", "SYC", "2.5 PAI/27.A6", 93], "25Q15": ["CC1-SI(AL)", "Coupe circuit 1 de la ligne de train signal d'alarme voyageur", "SYC", "2.5 PAI/27.A7", 93], "31Q01": ["CC1(AUT-OP)G", "Coupe circuit 1 d'autorisation ouverture porte coté gauche", "SYC", "3.1 DRS/07.A5", 135], "31Q02": ["CC1(AUT-OP)D", "Coupe circuit 1 d'autorisation ouverture porte coté droit", "SYC", "3.1 DRS/07.A7", 135], "31Q03": ["CC(CL)D", "Coupe circuit combe lacune coté droit", "LVC", "3.1 DRS/11.A2", 139], "31Q04": ["CC1(FP)G", "Coupe circuit 1 fermeture porte gauche", "LVC", "3.1 DRS/09.A10", 137], "31Q05": ["CC2(AUT-OP)G", "Coupe circuit 2 d'autorisation ouverture porte coté gauche", "LVC", "3.1 DRS/08.A4", 136], "31Q06": ["CC(VR-P)PREP", "Coupe circuit alimentation de la ligne de train verrouillage des portes en préparé", "SYC", "3.1 DRS/02.B3", 130], "31Q07": ["CC(VR-P)SE-RAD", "Coupe circuit alimentation de la ligne de train verrouillage des portes en secours radio", "SYC", "3.1 DRS/02.B4", 130], "31Q08": ["CC1(FP)", "Coupe circuit 1 fermeture porte sur le train", "SYC", "3.1 DRS/09.A2", 137], "31Q09": ["CC(FP)D", "Coupe circuit 1 fermeture porte droite", "LVC", "3.1 DRS/09.A8", 137], "31Q10": ["CC2(FP)", "Coupe circuit 2 fermeture porte sur le train", "LVC", "3.1 DRS/10.B3", 138], "31Q11": ["CC(OP-BDG)SDM1", "coupe circuit Autorisation ouverture porte d'accès salle des machines motrice par badge", "SYC", "3.1 DRS/19.A9", 147], "31Q12": ["CC-UT-PFE-UFR", "Coupe circuit d'alimentation de l'unité de traitement de la plateforme élévatrice UFR", "LVC", "3.1 DRS/12.B2", 140], "31Q13": ["CC2(AUT-OP)D", "Coupe circuit 2 d'autorisation ouverture porte coté droit", "LVC", "3.1 DRS/08.A7", 136], "31Q15": ["CC1(TR)", "Coupe circuit 1 de surveillance des trappes", "LVC", "3.1 DRS/16.B2", 144], "31Q17": ["CC2(TR)", "Coupe circuit 2 de surveillance des trappes", "LVB", "3.1 DRS/16.B10", 144], "31Q19": ["CC(CL)G", "Coupe circuit combe lacune coté gauche", "LVC", "3.1 DRS/11.A7", 139], "31Q34": ["CC(OP)SDM1", "Coupe circuit Ouverture Porte de la salle des machines motrice", "SYC", "3.1 DRS/18.B1", 146], "31Q35": ["CC(AUT-OP)LS", "Coupe circuit Autorisation ouverture porte d'accès Local de Service par badge", "LVC", "3.1 DRS/20.B3", 148], "52Q03": ["CC-C-VT-SDM2", "Coupe circuit d'alimentation des contacteurs des ventilateurs de la salle des machines greffon", "LVB", "5.2 MVS/15.A7", 205], "52Q05": ["CC-CH-BA1", "Coupe circuit triphasé du chargeur de batterie 1", "MB3", "5.2 MVS/04.B5", 194], "52Q07": ["CC2-CLM", "Coupe circuit triphasé 2 du bloc de climatisation", "MB1", "5.2 MVS/10.G3", 200], "52Q08": ["CC1-CLM", "Coupe circuit triphasé 1 du bloc de climatisation", "MB1", "5.2 MVS/10.G2", 200], "52Q100": ["CC(ALI)RES", "Coupe circuit tétrapolaire d'alimentation restauration", "LVC", "5.2 MVS/05.D9", 195], "52Q10": ["CC-CH-BA2", "Coupe circuit triphasé du chargeur de batterie 2", "MB3", "5.2 MVS/04.F7", 194], "52Q12": ["CC3-CLM", "Coupe circuit triphasé 3 du bloc de climatisation", "MB1", "5.2 MVS/10.G4", 200], "52Q13": ["CC-PC-SVS-2", "Coupe circuit différentiel des prises de courant en zone 2 (extrémité 1 coté droit) de la salle voyageur supérieure", "LVC", "5.2 MVS/10.D4", 200], "52Q23": ["CC-SMA-WCI", "Coupe circuit du sèche main des WCI", "LVC", "5.2 MVS/10.D10", 200], "52Q47": ["CC-CVS2-24-SDM1", "Coupe circuit d'alimentation du CVS 2 (110/24V) de la salle des machines motrice", "SYP", "5.2 MVS/18.F3", 208], "52Q49": ["CC-VT1-SDM2", "Coupe circuit triphasé du ventilateur 1 de la salle des machines greffon", "MB3", "5.2 MVS/04.B2", 194], "74Q11": ["CC(SE)BDG", "Coupe Circuit du secours badge (Inhibition de la lecture du badge pupitre)", "RCC", "7.4 DRV/10.B3", 347], "74Q13": ["CC(SE)RAD", "Coupe-circuit de Secours radio", "SSC", "7.4 DRV/06.A5", 343], "74Q22": ["CC(DV-0)", "Coupe Circuit Détection de seuil de vitesse inférieure à 0,5 km/h", "SSC", "7.4 DRV/12.A4", 349], "74Q24": ["CC(SU-CO-TRN)", "Coupe Circuit d'alimentation de surveillance et de réveil à distance du train (en mode dépréparé)", "SSC", "7.4 DRV/15.A5", 352], "94Q07": ["CC-VIT3", "Coupe Circuit 3 Tachymétrie", "SSC", "9.4 ATP/03.B5", 386], "94Q08": ["CC-GW-PSTDA", "Coupe-Circuit Alimentation Gateway PSTD-A", "SSC", "9.4 ATP/55.A7", 438], "94Q09": ["CC-RS", "Coupe circuit Répétition des Signaux", "SSC", "9.4 ATP/13.A2", 396], "94Q10": ["CC-VY(CO)", "Coupe Circuit d'alimentation des voyants de surveillance EQS", "SSC", "9.4 ATP/15.A4", 398]};for(const k in XCC){if(!D.dev[k]){D.dev[k]=XCC[k];D.untraced[k]=1}}
+const E=Engine(D);let S={};
 (()=>{const B={SYC_armoire_systeme:[.03,.024,.4],SYP_armoire:[.03,.042,.4],Armoire_rouge:[.036,.058,.15],SYP_panneau_additionnel:[.032,.09,0],Barres_CC_3D:[.03,.2,0]};
 for(const k in D.photos){const b=B[k]||[.05,.06,0];D.photos[k].box=[b[0],b[1]];D.photos[k].labels.forEach(l=>{if(l[4]!=='manuel')l[2]=Math.min(1,l[2]+b[1]*b[2])})}})();
 $('#st').textContent=D.hsd+' · '+D.nets.length+' lignes · '+Object.keys(D.dev).length+' appareils · LCC '+D.lccdate;
@@ -2411,5 +2414,117 @@ window.FIG={Z:null,zpath:'',zname:'',photo:null,pos:{},insert:true,cur:0,sig:'',
      this.pos[k]=Object.assign({},this.pos[k],{x,y,w:drag?Math.abs(nx(p.x)-nx(a.x)):old.w,h:drag?Math.abs(ny(p.y)-ny(a.y)):old.h});this.cur=Math.min(l.length-1,this.cur+1);this.mount()};
    const box=el.querySelector('[data-cv]');if(box){box.innerHTML='';box.appendChild(cv);box.insertAdjacentHTML('beforeend','<div style="width:38px;height:38px;margin:8px 0 2px;background:#FFC000;border:2px solid #000;color:#000;font:bold 14px Arial;display:flex;align-items:center;justify-content:center">'+((S.maxFig||0)+1)+'</div><div class="mut">Numéro de figure : ajouté sous la figure dans Excel, pas dans l’image enregistrée.</div>')}}};
 setInterval(()=>FIG.mount(),900);
+</script>
+
+<script>
+/* ===== v17 : ARBITRE — une seule réponse finale, issue de tous les moteurs ===== */
+(function(){
+const $=s=>document.querySelector(s),X=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const N=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim(),core=t=>N(t).replace(/^tache de maintenance\s*/,'').trim();
+const LSK='ftm_kb_v11',LOG='ftm_arb_log';
+const ju=(k,d)=>{try{return JSON.parse(localStorage.getItem(k)||d)}catch(e){return JSON.parse(d)}},js=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const nm=t=>D.dev[t]?D.dev[t][0]:t,same=(a,b)=>a.length===b.length&&a.every(x=>b.includes(x));
+let cache={k:'',dec:null},lastSig='';
+function title(){return S.rlTitle||S.g&&S.g('Entete','A7')||(S.title||'').split(/\r?\n/).slice(0,3).join(' ')||''}
+function decide(){const t=title(),k=(S.fname||'')+'|'+t;if(cache.k!==k){cache.k=k;try{cache.dec=window.__pipeline?window.__pipeline(t):null}catch(e){cache.dec=null}}return cache.dec}
+function verdict(){
+  const t=title();if(!t||!S.dosSel)return null;
+  const sel=[...S.dosSel].filter(x=>D.dev[x]),dec=decide(),why=[],warn=[];
+  const exist=!!(window.EXIST&&EXIST.active&&EXIST.active()&&EXIST.state&&EXIST.state.usable);
+  const mx=Math.max(0,...(S.cons||[]).map(c=>c.score)),cons=(S.cons||[]).filter(c=>c.score>=.5*mx&&c.score>1).slice(0,5).map(c=>c.t);
+  const ruleOK=!!(dec&&dec.sel&&(dec.lvl==='valid'||dec.lvl==='prec')&&same(dec.sel.filter(x=>D.dev[x]),sel));
+  const untr=sel.filter(x=>D.untraced&&D.untraced[x]);
+  const eng={'Règle validée / mémoire':ruleOK,'Chaîne d’agents (tracé schéma)':!!(dec&&dec.sel&&dec.sel.some(x=>sel.includes(x))),'Vote multi-méthodes':cons.some(x=>sel.includes(x)),'Conclusion automatique':!!(S.concl&&S.concl.top&&sel.includes(S.concl.top.tag)),'FTM existante':exist};
+  const agree=Object.values(eng).filter(Boolean).length;
+  if(ruleOK)why.push('Cas déjà validé ou règle de précision correspondant exactement à cette tâche.');
+  if(exist)why.push('Les CC sont déjà écrits dans la FTM chargée.');
+  if(eng['Chaîne d’agents (tracé schéma)']&&!ruleOK)why.push('Le tracé des schémas désigne au moins un de ces CC.');
+  if(!sel.length)warn.push('Aucun CC retenu : composant non identifié avec certitude.');
+  if(untr.length)warn.push('CC présent dans le SPS mais non tracé dans le graphe : '+untr.map(nm).join(', ')+'.');
+  if(sel.length&&!ruleOK&&!exist&&agree<2)warn.push('Un seul moteur soutient cette réponse.');
+  const div=[];if(S.concl&&S.concl.top&&!sel.includes(S.concl.top.tag))div.push('Conclusion automatique : '+nm(S.concl.top.tag));
+  const ex=cons.filter(x=>!sel.includes(x));if(ex.length)div.push('Vote : '+ex.slice(0,3).map(nm).join(', '));
+  if(dec&&dec.sel&&dec.sel.length&&!same(dec.sel.filter(x=>D.dev[x]),sel))div.push('Chaîne d’agents : '+dec.sel.map(nm).join(', '));
+  let st=!sel.length||untr.length?'verifier':(ruleOK||exist)?'confirme':agree>=3?'probable':'verifier';
+  return{t,sel,st,why,warn,div,eng,agree,key:core(t)}}
+function css(){if($('#arbcss'))return;const e=document.createElement('style');e.id='arbcss';e.textContent='#arb{margin:0 0 12px;padding:12px 14px;border-radius:10px;border:2px solid var(--bd);background:var(--card,#fff);color:var(--tx)}#arb b.st{padding:2px 10px;border-radius:99px;color:#fff;font-size:13px}#arb .e{display:inline-block;margin:2px 4px 2px 0;font-size:12px;padding:1px 7px;border-radius:6px;border:1px solid var(--bd)}';document.head.appendChild(e)}
+function paint(){
+  const res=$('#v9out');if(!res||res.hidden||!res.firstChild)return;css();let box=$('#arb');if(!box){box=document.createElement('div');box.id='arb';res.insertBefore(box,res.firstChild)}
+  const v=verdict();if(!v)return;
+  const sig=JSON.stringify([v.t,v.sel,v.st,v.div,v.agree]);if(sig===lastSig&&box.firstChild)return;lastSig=sig;
+  const col={confirme:'#1a7f37',probable:'#b7791f',verifier:'#c62828'}[v.st],lab={confirme:'CONFIRMÉ',probable:'PROBABLE',verifier:'À VÉRIFIER'}[v.st];
+  box.style.borderColor=col;
+  box.innerHTML='<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><b style="font-size:16px">Réponse finale unique</b><b class="st" style="background:'+col+'">'+lab+'</b></div>'
+   +(v.sel.length?'<div style="margin:8px 0">'+v.sel.map(t=>'<div>• <b>'+X(nm(t))+'</b> <span class="mut">('+X(t)+' · '+X(D.dev[t][2])+' · '+X(D.dev[t][3])+')</span></div>').join('')+'</div>':'')
+   +v.why.map(w=>'<div class="mut">✔ '+X(w)+'</div>').join('')+v.warn.map(w=>'<div class="warn">⚠ '+X(w)+'</div>').join('')
+   +'<div style="margin-top:6px">'+Object.entries(v.eng).map(([k,o])=>'<span class="e" style="'+(o?'border-color:#1a7f37;color:#1a7f37':'opacity:.55')+'">'+(o?'✔ ':'– ')+X(k)+'</span>').join('')+'</div>'
+   +(v.div.length?'<details style="margin-top:6px"><summary class="mut">Avis divergents des autres moteurs (non retenus)</summary>'+v.div.map(d=>'<div class="mut">'+X(d)+'</div>').join('')+'</details>':'')
+   +'<div class="row" style="margin-top:8px"><div style="flex:0 0 auto"><button id="arbv"'+(v.sel.length?'':' disabled')+'>Valider cette réponse (l’application apprend)</button></div><div class="mut" id="arbm" style="align-self:center"></div></div>'
+   +'<div class="mut" style="font-size:12px;margin-top:6px">'+X(stats())+' Un CC doit toujours être contrôlé sur le folio par un habilité avant usage.</div>';
+  const b=$('#arbv');if(b)b.onclick=()=>{const a=(ju(LSK,'[]')).filter(e=>e.k!==v.key);a.push({k:v.key,cc:v.sel.map(nm),t:new Date().toISOString().slice(0,10)});js(LSK,a);
+    const l=ju(LOG,'[]');l.push({k:v.key,st:v.st,agree:v.agree,ok:1});js(LOG,l.slice(-500));cache.k='';lastSig='';$('#arbm').textContent='Mémorisé : cette tâche sera reconnue comme cas validé.'}}
+function stats(){const l=ju(LOG,'[]');return l.length?l.length+' réponse(s) validée(s) mémorisée(s).':'Aucune réponse validée pour l’instant.'}
+/* une fois par seconde, sans action de l’utilisateur */
+setInterval(()=>{try{paint()}catch(e){}},1000);
+window.ARBITRE={verdict,paint};
+})();
+</script>
+
+<script>
+/* ===== v18 : AGENT DE RAISONNEMENT (Claude, vision) + porte de vérification ===== */
+(function(){
+const $=q=>document.querySelector(q),X=t=>String(t==null?'':t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const KEY='ftm_agent_key',MOD='ftm_agent_model',nm=t=>D.dev[t]?D.dev[t][0]:t,N=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+let imgs=[],out=null,busy=false,mtxt='';
+const get=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}};
+function shrink(file){return new Promise(ok=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{const k=Math.min(1,1568/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.85).split(',')[1])};im.onerror=()=>ok(null);im.src=u})}
+function cabinetPhoto(sel){const names=sel.map(t=>N(nm(t)));let best=null;for(const k in D.photos){const P=D.photos[k],hit=P.labels.filter(l=>names.includes(N(l[0])));if(hit.length&&(!best||hit.length>best.hit.length))best={k,P,hit}}return best}
+function marked(b){return new Promise(ok=>{const im=new Image();im.onload=()=>{const c=document.createElement('canvas');c.width=im.width;c.height=im.height;const g=c.getContext('2d');g.drawImage(im,0,0);g.font='bold '+Math.max(18,im.width/40)+'px Arial';b.hit.forEach((l,i)=>{const x=l[1]*im.width,y=l[2]*im.height;g.strokeStyle='#f00';g.lineWidth=4;g.strokeRect(x-im.width*.02,y-im.height*.02,im.width*.04,im.height*.04);g.fillStyle='#f00';g.fillText(String(i+1),x+im.width*.025,y)});ok(c.toDataURL('image/jpeg',.85).split(',')[1])};im.src='data:image/jpeg;base64,'+b.P.jpg})}
+function evidence(){const A=window.ARBITRE.verdict(),dec=window.__pipeline?window.__pipeline(A.t):null,row=t=>({code:t,nom:nm(t),desc:D.dev[t]?D.dev[t][1]:'',armoire:D.dev[t]?D.dev[t][2]:'',folio:D.dev[t]?D.dev[t][3]:'',non_trace:!!(D.untraced&&D.untraced[t])});
+ const cand=new Set([...A.sel,...(S.cons||[]).slice(0,8).map(c=>c.t),...(dec&&dec.sel||[]),...(S.concl&&S.concl.top?[S.concl.top.tag]:[])]);
+ (dec&&dec.hyps||[]).forEach(h=>{if(h.P)[...h.P.keys()].slice(0,12).forEach(t=>cand.add(t))});
+ return{A,ctx:{tache:A.t,texte_ftm:(S.title||'').slice(0,1500),lecteur:dec&&dec.L?{type:dec.L.type,volts:dec.L.volts,amps:dec.L.amps,continu:dec.L.dc,zone:dec.L.sys}:null,
+  composants_hypotheses:(dec&&dec.hyps||[]).slice(0,4).map(h=>({nom:h.name,tag:h.tag,poids:h.w,preuves:h.ev})),
+  selection_actuelle_app:A.sel,moteurs:A.eng,avis_divergents:A.div,
+  candidats_autorises:[...cand].filter(t=>D.dev[t]&&/Q\d/.test(t)).map(row)}}}
+const SYS='Tu es un ingénieur expert en consignation/maintenance ferroviaire (TGV, SPS HSD0001055282 K10). Mission : déterminer les coupe-circuits (CC) EXACTS à ouvrir pour isoler le composant de la tâche. Raisonne pas à pas : identifie le composant et sa tension, trouve son alimentation amont, vérifie que chaque CC retenu isole réellement cette alimentation, cherche ce qui manque (rebouclages, diodes, alimentation secours, plusieurs sources) et traque toute incohérence (tension, armoire/localisation, système, photo non conforme, CC hors sujet, texte FTM contradictoire). Règles strictes : tu ne choisis QUE des codes présents dans candidats_autorises ; chaque CC retenu doit citer son folio exact tel que fourni ; si une preuve manque tu le dis dans "manque" au lieu de deviner ; tu ne rends aucune probabilité. Analyse aussi les images fournies : dis ce qu’elles montrent (armoire, repères, schéma), si elles correspondent aux CC/armoires annoncés, et signale toute erreur. Réponds UNIQUEMENT par un JSON : {"reponse":["code",...],"raisonnement":"...","preuves":[{"code":"","folio":"","pourquoi":""}],"images":["constat",...],"incoherences":["..."],"manque":["..."]}';
+async function run(){
+  const k=get(KEY);if(!k){msg('Collez d’abord votre clé API Claude.');return}
+  busy=true;msg('Analyse en cours…');paint();
+  try{const {A,ctx}=evidence(),ct=[],b=cabinetPhoto(A.sel);
+    if(b){ct.push({type:'image',source:{type:'base64',media_type:'image/jpeg',data:await marked(b)}});ctx.photo_bibliotheque={armoire:b.P.desc,reperes:b.hit.map((l,i)=>({n:i+1,nom:l[0]}))}}
+    imgs.forEach(d=>ct.push({type:'image',source:{type:'base64',media_type:'image/jpeg',data:d}}));
+    ct.push({type:'text',text:'Données :\n'+JSON.stringify(ctx)});
+    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':k,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:get(MOD)||'claude-opus-5-6',max_tokens:4000,system:SYS,messages:[{role:'user',content:ct}]})});
+    const j=await r.json();if(!r.ok)throw new Error((r.status===403?'Accès refusé (403) : ':r.status===401?'Clé invalide (401) : ':'')+((j.error&&j.error.message)||r.status));
+    const t=j.content.map(c=>c.text||'').join(''),m=t.match(/\{[\s\S]*\}/);if(!m)throw new Error('réponse illisible');
+    out=gate(JSON.parse(m[0]),A,ctx);msg('')}catch(e){out=null;msg('Échec : '+(e.message==='Failed to fetch'?'connexion impossible (réseau, pare-feu ou ouverture du fichier bloquée)':e.message))}
+  busy=false;paint()}
+/* PORTE : rien n’est accepté sans preuve vérifiable dans les données du SPS */
+function gate(a,A,ctx){const ok=new Set(ctx.candidats_autorises.map(c=>c.code)),rep=(a.reponse||[]),bad=[];
+  rep.forEach(c=>{if(!ok.has(c))bad.push(c+' : code hors liste autorisée')});
+  (a.preuves||[]).forEach(p=>{if(rep.includes(p.code)&&D.dev[p.code]&&p.folio!==D.dev[p.code][3])bad.push(p.code+' : folio cité "'+p.folio+'" ≠ SPS "'+D.dev[p.code][3]+'"')});
+  rep.forEach(c=>{if(!(a.preuves||[]).some(p=>p.code===c))bad.push(c+' : aucune preuve citée');if(D.untraced&&D.untraced[c])bad.push(c+' : CC non tracé dans le graphe')});
+  const valid=rep.filter(c=>ok.has(c)),sameSet=valid.length===A.sel.length&&valid.every(c=>A.sel.includes(c));
+  const inc=(a.incoherences||[]),man=(a.manque||[]);
+  const st=bad.length?'rejete':(!valid.length||man.length)?'manque':inc.length?'incoherent':sameSet?'confirme':'conflit';
+  return{a,bad,valid,sameSet,st,A}}
+function msg(t){mtxt=t;const e=$('#agm');if(e)e.textContent=t}
+function paint(){let b=$('#agent');const arb=$('#arb');if(!arb)return;if(!b){b=document.createElement('div');b.id='agent';b.style.cssText='margin:0 0 12px;padding:12px 14px;border-radius:10px;border:2px solid var(--bd);background:var(--card,#fff);color:var(--tx)';arb.after(b)}
+  const sig=JSON.stringify([out&&out.a,busy,imgs.length,!!get(KEY),mtxt]);if(b._s===sig&&b.firstChild)return;b._s=sig;
+  const L={confirme:['#1a7f37','VÉRIFIÉ : l’agent et les moteurs concordent'],conflit:['#c62828','CONFLIT : l’agent diffère des moteurs'],incoherent:['#c62828','INCOHÉRENCES détectées'],manque:['#b7791f','INFORMATION MANQUANTE'],rejete:['#c62828','RÉPONSE REJETÉE par les contrôles']};
+  let h='<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><b style="font-size:16px">Agent de raisonnement (Claude + vision)</b>'+(out?'<b style="padding:2px 10px;border-radius:99px;color:#fff;background:'+L[out.st][0]+'">'+L[out.st][1]+'</b>':'')+'</div>'
+   +'<div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap"><input id="agk" type="password" placeholder="Clé API Claude (stockée sur cet appareil)" value="'+X(get(KEY))+'" style="flex:2;min-width:200px"><select id="agmod"><option value="claude-opus-5-6">Claude Opus 5.6</option><option value="claude-fable-5-2">Claude Fable 5.2</option><option value="claude-sonnet-5-6">Claude Sonnet 5.6</option></select></div>'
+   +'<div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap;align-items:center"><input id="agi" type="file" accept="image/*" multiple> <span class="mut">'+imgs.length+' image(s) jointe(s) : photo d’armoire, capture de folio…</span></div>'
+   +'<div style="margin-top:8px"><button id="ago"'+(busy?' disabled':'')+'>'+(busy?'Analyse…':'Lancer l’analyse approfondie')+'</button> <span id="agm" style="color:#c62828">'+X(mtxt)+'</span></div>';
+  if(out){const a=out.a;h+='<div style="margin-top:10px"><b>Réponse de l’agent :</b> '+(out.valid.map(c=>X(nm(c))+' <span class="mut">('+X(c)+' · '+X(D.dev[c][3])+')</span>').join(' · ')||'aucune')+'</div>'
+   +out.bad.map(x=>'<div class="warn">✖ '+X(x)+'</div>').join('')+(a.incoherences||[]).map(x=>'<div class="warn">⚠ '+X(x)+'</div>').join('')+(a.manque||[]).map(x=>'<div class="warn">? '+X(x)+'</div>').join('')
+   +'<details style="margin-top:6px"><summary>Raisonnement et preuves</summary><div class="mut" style="white-space:pre-wrap">'+X(a.raisonnement)+'</div>'+(a.preuves||[]).map(p=>'<div class="mut">• '+X(p.code)+' @ '+X(p.folio)+' : '+X(p.pourquoi)+'</div>').join('')+'</details>'
+   +((a.images||[]).length?'<details><summary>Ce que l’agent voit sur les images</summary>'+a.images.map(x=>'<div class="mut">• '+X(x)+'</div>').join('')+'</details>':'')}
+  h+='<div class="mut" style="font-size:12px;margin-top:6px">Les images et données de la tâche sont envoyées à l’API Anthropic avec votre clé (facturation à votre compte). Chaque CC cité est recontrôlé dans le SPS avant d’être accepté.</div>';
+  b.innerHTML=h;$('#agk').onchange=e=>{try{localStorage.setItem(KEY,e.target.value.trim())}catch(_){}};const sm=$('#agmod');sm.value=get(MOD)||'claude-opus-5-6';sm.onchange=e=>{try{localStorage.setItem(MOD,e.target.value)}catch(_){}};
+  $('#agi').onchange=async e=>{imgs=(await Promise.all([...e.target.files].map(shrink))).filter(Boolean).slice(0,6);b._s='';paint()};$('#ago').onclick=()=>{try{localStorage.setItem(KEY,$('#agk').value.trim())}catch(_){}run()}}
+setInterval(()=>{try{paint()}catch(e){}},1000);window.AGENT={gate,run,state:()=>out};
+})();
 </script>
 </body></html>
