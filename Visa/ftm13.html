@@ -2516,15 +2516,19 @@ function paint(){let b=$('#agent');const arb=$('#arb');if(!arb)return;if(!b){b=d
   let h='<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><b style="font-size:16px">Agent de raisonnement (Claude + vision)</b>'+(out?'<b style="padding:2px 10px;border-radius:99px;color:#fff;background:'+L[out.st][0]+'">'+L[out.st][1]+'</b>':'')+'</div>'
    +'<div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap"><input id="agk" type="password" placeholder="Clé API Claude (stockée sur cet appareil)" value="'+X(get(KEY))+'" style="flex:2;min-width:200px"><select id="agmod"><option value="claude-opus-5-6">Claude Opus 5.6</option><option value="claude-fable-5-2">Claude Fable 5.2</option><option value="claude-sonnet-5-6">Claude Sonnet 5.6</option></select></div>'
    +'<div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap;align-items:center"><input id="agi" type="file" accept="image/*" multiple> <span class="mut">'+imgs.length+' image(s) jointe(s) : photo d’armoire, capture de folio…</span></div>'
-   +'<div style="margin-top:8px"><button id="ago"'+(busy?' disabled':'')+'>'+(busy?'Analyse…':'Lancer l’analyse approfondie')+'</button> <span id="agm" style="color:#c62828">'+X(mtxt)+'</span></div>';
+   +'<div style="margin-top:8px"><label class="mut"><input type="checkbox" id="aga"'+(auto()?' checked':'')+'> analyse automatique</label> <button id="ago"'+(busy?' disabled':'')+'>'+(busy?'Analyse…':'Lancer l’analyse approfondie')+'</button> <span id="agm" style="color:#c62828">'+X(mtxt)+'</span></div>';
   if(out){const a=out.a;h+='<div style="margin-top:10px"><b>Réponse de l’agent :</b> '+(out.valid.map(c=>X(nm(c))+' <span class="mut">('+X(c)+' · '+X(D.dev[c][3])+')</span>').join(' · ')||'aucune')+'</div>'
    +out.bad.map(x=>'<div class="warn">✖ '+X(x)+'</div>').join('')+(a.incoherences||[]).map(x=>'<div class="warn">⚠ '+X(x)+'</div>').join('')+(a.manque||[]).map(x=>'<div class="warn">? '+X(x)+'</div>').join('')
    +'<details style="margin-top:6px"><summary>Raisonnement et preuves</summary><div class="mut" style="white-space:pre-wrap">'+X(a.raisonnement)+'</div>'+(a.preuves||[]).map(p=>'<div class="mut">• '+X(p.code)+' @ '+X(p.folio)+' : '+X(p.pourquoi)+'</div>').join('')+'</details>'
    +((a.images||[]).length?'<details><summary>Ce que l’agent voit sur les images</summary>'+a.images.map(x=>'<div class="mut">• '+X(x)+'</div>').join('')+'</details>':'')}
   h+='<div class="mut" style="font-size:12px;margin-top:6px">Les images et données de la tâche sont envoyées à l’API Anthropic avec votre clé (facturation à votre compte). Chaque CC cité est recontrôlé dans le SPS avant d’être accepté.</div>';
   b.innerHTML=h;$('#agk').onchange=e=>{try{localStorage.setItem(KEY,e.target.value.trim())}catch(_){}};const sm=$('#agmod');sm.value=get(MOD)||'claude-opus-5-6';sm.onchange=e=>{try{localStorage.setItem(MOD,e.target.value)}catch(_){}};
-  $('#agi').onchange=async e=>{imgs=(await Promise.all([...e.target.files].map(shrink))).filter(Boolean).slice(0,6);b._s='';paint()};$('#ago').onclick=()=>{try{localStorage.setItem(KEY,$('#agk').value.trim())}catch(_){}run()}}
-setInterval(()=>{try{paint()}catch(e){}},1000);window.AGENT={gate,run,state:()=>out};
+  $('#agi').onchange=async e=>{imgs=(await Promise.all([...e.target.files].map(shrink))).filter(Boolean).slice(0,6);b._s='';paint()};$('#aga').onchange=e=>{try{localStorage.setItem('ftm_agent_auto',e.target.checked?'1':'0')}catch(_){}};$('#ago').onclick=()=>{try{localStorage.setItem(KEY,$('#agk').value.trim())}catch(_){}run()}}
+/* analyse automatique : dès qu’une clé est saisie et que les moteurs ont fini (état stable 3 s), une seule fois par FTM */
+let stab=0,lastSig='',done='';const auto=()=>get('ftm_agent_auto')!=='0';
+setInterval(()=>{try{paint();const A=window.ARBITRE&&window.ARBITRE.verdict();if(!A||!get(KEY)||busy||!auto()){stab=0;return}
+ const sig=(S.fname||'')+'|'+A.t+'|'+A.sel.join(',');stab=sig===lastSig?stab+1:0;lastSig=sig;
+ if(stab>=3&&done!==(S.fname||'')+'|'+A.t){done=(S.fname||'')+'|'+A.t;run()}}catch(e){}},1000);window.AGENT={gate,run,state:()=>out};
 })();
 </script>
 </body></html>
